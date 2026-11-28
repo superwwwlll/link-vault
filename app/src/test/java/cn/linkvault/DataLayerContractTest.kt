@@ -3,6 +3,7 @@ package cn.linkvault
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -85,6 +86,7 @@ class DataLayerContractTest {
     @Test fun translateErrorRedactsApiKeyBeforeSurfacingToUi() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val realTransport = Translate.transport
+        val store = ViewModelStore()
         try {
             val app = ApplicationProvider.getApplicationContext<Application>()
             val secretKey = "sk-top-secret-translate-key-999"
@@ -93,6 +95,7 @@ class DataLayerContractTest {
             Translate.transport = { _, _, _ -> error("Upstream rejected token $secretKey with 401") }
 
             val vm = VaultViewModel(app, SavedStateHandle())
+            store.put("translate-redact", vm)
             val item = Bookmark(id = id, url = "https://example.com/translate-redact", canonical = "https://example.com/translate-redact")
             vm.show(item)
             runBlocking {
@@ -110,6 +113,7 @@ class DataLayerContractTest {
             assertTrue(vm.error!!.contains("[密钥]"))
             Snapshots.delete(app, id)
         } finally {
+            store.clear()
             Translate.transport = realTransport
             Dispatchers.resetMain()
         }

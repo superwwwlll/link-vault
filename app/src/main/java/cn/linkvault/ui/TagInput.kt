@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package cn.linkvault
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -56,20 +57,29 @@ internal fun TagInput(vm: VaultViewModel, draft: Draft) {
                 )
             }
         }
-        TextField(input, { value ->
-            if (value.any { it in ",，;；\n" }) commit(value)
-            else if ((selected.joinToString(",") + "," + value).length <= VaultLimits.MAX_TAGS_CHARS) input = value
-            else vm.fail("标签长度已达上限")
-        }, enabled = !vm.busy, singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = 26.sp),
+        TextField(
+            input,
+            { value ->
+                if (value.any { it in ",，;；\n" }) commit(value)
+                else if ((selected.joinToString(",") + "," + value).length <= VaultLimits.MAX_TAGS_CHARS) input = value
+                else vm.fail("标签长度已达上限")
+            },
+            enabled = !vm.busy,
+            singleLine = true,
+            placeholder = { Text("输入标签后回车或用逗号分隔", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { commit() }),
-            shape = RoundedCornerShape(0.dp),
-            colors = readingLineColors(),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                if (focused && !state.isFocused && input.isNotBlank()) commit()
-                focused = state.isFocused
-            })
+            shape = RoundedCornerShape(10.dp),
+            colors = quietFillColors(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                .onFocusChanged { state ->
+                    if (focused && !state.isFocused && input.isNotBlank()) commit()
+                    focused = state.isFocused
+                }
+        )
         if (common.isNotEmpty()) {
             Text("常用标签", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {

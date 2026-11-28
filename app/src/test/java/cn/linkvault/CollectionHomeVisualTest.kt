@@ -14,10 +14,13 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import java.io.File
@@ -98,12 +101,11 @@ class CollectionHomeVisualTest {
             val text = rule.onNode(hasText(label) and hasAnyAncestor(hasTestTag("collection-scope-$index")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertTrue("$label 被裁切 text=$text scope=$scope", text.left >= scope.left - 1f && text.right <= scope.right + 1f && text.top >= scope.top - 1f && text.bottom <= scope.bottom + 1f)
         }
-        val id = rule.runOnIdle { vm.visible().first().id }
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
         val add = rule.onNodeWithContentDescription("收藏链接").fetchSemanticsNode().boundsInRoot
-        val row = rule.onNodeWithTag("collection-bookmark-$id").fetchSemanticsNode().boundsInRoot
-        val menu = rule.onNodeWithTag("collection-item-menu-$id").fetchSemanticsNode().boundsInRoot
-        assertTrue("新增盖住了收藏 add=$add row=$row", add.bottom <= row.top + 1f)
-        assertTrue("新增盖住了菜单 add=$add menu=$menu", menu.top >= add.bottom - 1f)
+        val nav = rule.onNodeWithText("收藏").fetchSemanticsNode().boundsInRoot
+        assertTrue("收录主按钮应位于屏幕下半部拇指热区 add=$add root=$root", add.top >= root.height * 0.5f && add.left >= root.width * 0.45f)
+        assertTrue("收录主按钮不应压住底部导航栏 add=$add nav=$nav", add.bottom <= nav.top + 1f)
         rule.onNodeWithText("书架").assertIsDisplayed()
         rule.onNodeWithTag("collection-result-count").assertIsDisplayed()
         listOf("未归档", "未读", "已读", "归档").forEachIndexed { index, label ->
@@ -127,6 +129,8 @@ class CollectionHomeVisualTest {
         capture("home-v2-narrow-large")
         val last = rule.runOnIdle { vm.visible().last() }
         rule.onNodeWithTag("collection-list").performScrollToNode(hasTestTag("collection-bookmark-${last.id}"))
+        rule.onNodeWithTag("collection-list").performTouchInput { swipeUp() }
+        rule.waitForIdle()
         val row = rule.onNodeWithTag("collection-bookmark-${last.id}").fetchSemanticsNode().boundsInRoot
         val nav = rule.onNodeWithText("收藏").fetchSemanticsNode().boundsInRoot
         val gap = with(rule.density) { 24.dp.toPx() }

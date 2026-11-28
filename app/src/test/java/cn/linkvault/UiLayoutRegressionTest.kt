@@ -77,11 +77,10 @@ class UiLayoutRegressionTest {
         rule.onNodeWithContentDescription("清空搜索").performClick()
         rule.onNodeWithContentDescription("关闭搜索").performClick()
         capture("ui-161-collection-narrow")
-        rule.onNodeWithContentDescription("展开标签筛选").performClick()
-        rule.onNodeWithText("管理标签").performClick()
+        rule.onNode(hasText("标签") and hasClickAction()).performClick()
         rule.onNodeWithText("多 Agent 管理").assertIsDisplayed()
         capture("ui-161-tags-narrow")
-        rule.onNodeWithContentDescription("设置").performClick()
+        rule.onNode(hasText("设置") and hasClickAction()).performClick()
         capture("ui-161-settings-narrow")
     }
 
@@ -90,12 +89,11 @@ class UiLayoutRegressionTest {
         rule.onNodeWithContentDescription("展开搜索").assertIsDisplayed()
         rule.onNodeWithText(title).assertIsDisplayed()
         capture("ui-161-collection-large-text")
-        rule.onNodeWithContentDescription("展开标签筛选").performClick()
-        rule.onNodeWithText("管理标签").performClick()
+        rule.onNode(hasText("标签") and hasClickAction()).performClick()
         rule.onNodeWithText("多 Agent 管理").assertIsDisplayed().performClick()
         rule.runOnIdle { check(ViewModelProvider(rule.activity)[VaultViewModel::class.java].filter == "多 Agent 管理") }
         rule.onNodeWithText(title).assertIsDisplayed()
-        rule.onNodeWithContentDescription("设置").performClick()
+        rule.onNode(hasText("设置") and hasClickAction()).performClick()
         capture("ui-161-settings-large-text")
         rule.onNodeWithText("AI 接口").performScrollTo().performClick()
         rule.onNodeWithText("你的 API Key").performScrollTo().assertIsDisplayed()

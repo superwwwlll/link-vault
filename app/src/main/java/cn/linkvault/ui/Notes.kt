@@ -2,6 +2,7 @@
 package cn.linkvault
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,16 +45,24 @@ internal fun NotesPage(vm: VaultViewModel, listState: LazyListState = rememberLa
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("笔记", Modifier.weight(1f).padding(start = 20.dp), fontFamily = ReadingSerif, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-            IconButton(onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) notes.search("") }, modifier = Modifier.size(48.dp)) {
-                Icon(if (searchExpanded || notes.search.isNotEmpty()) Glyph.Close else Glyph.Search,
-                    if (searchExpanded || notes.search.isNotEmpty()) "收起搜索" else "展开搜索", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
-            }
-            IconButton(onClick = { vm.tab(3) }, modifier = Modifier.size(48.dp)) {
-                Icon(Glyph.Settings, "设置", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-            }
-            IconButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); notes.create() }, modifier = Modifier.size(48.dp)) {
-                Icon(Glyph.Add, "新建笔记", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "笔记",
+                Modifier.weight(1f).padding(start = 16.dp),
+                fontSize = 20.sp,
+                lineHeight = 26.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            IconButton(
+                onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) notes.search("") },
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    if (searchExpanded || notes.search.isNotEmpty()) Glyph.Close else Glyph.Search,
+                    if (searchExpanded || notes.search.isNotEmpty()) "收起搜索" else "展开搜索",
+                    Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
         if (searchExpanded || notes.search.isNotEmpty()) {
@@ -62,15 +71,18 @@ internal fun NotesPage(vm: VaultViewModel, listState: LazyListState = rememberLa
             }
         }
         NotesKeyRow(vm)
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         if (notes.hiddenByLock > 0) Text(
-            "另有 ${notes.hiddenByLock} 条未参与搜索",
+            "另有 ${notes.hiddenByLock} 条私密笔记未参与搜索",
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).testTag("notes-list"),
-            contentPadding = PaddingValues(bottom = 48.dp)
+            contentPadding = PaddingValues(bottom = 88.dp)
         ) {
             if (rows.isEmpty()) {
                 item(contentType = "empty") {
@@ -137,10 +149,15 @@ private fun NoteCard(row: NoteRow, onClick: () -> Unit, onCopy: () -> Unit) {
     val masked = row.secret && !row.locked && !row.unreadable && !revealed
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!masked && row.heading.isNotEmpty()) Text(
-                    row.heading, fontFamily = ReadingSerif, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface
+                    row.heading,
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 val preview = when {
                     row.unreadable -> "另一个主密码"
@@ -217,22 +234,22 @@ internal fun NotesEditorPage(vm: VaultViewModel, draft: NoteDraft, onBack: () ->
                     else notes.change(draft.copy(text = next))
                 },
                 enabled = !notes.busy,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text("粘贴", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp) }
-            TextButton(onClick = notes::save, enabled = !notes.busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (notes.busy) "保存中…" else if (draft.secret) "加密保存" else "保存笔记", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, fontSize = 17.sp)
-            }
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            ) { Text("粘贴", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp) }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
         TextField(
             value = draft.text,
             onValueChange = { notes.change(draft.copy(text = it)) },
             enabled = !notes.busy,
+            placeholder = { Text("随手记下想法、命令或口令…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
             minLines = 8,
             maxLines = 16,
             shape = RoundedCornerShape(10.dp),
@@ -287,6 +304,42 @@ internal fun NotesEditorPage(vm: VaultViewModel, draft: NoteDraft, onBack: () ->
                 dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } }
             )
         }
+        }
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .imePadding()
+                .navigationBarsPadding()
+        ) {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onBack,
+                    enabled = !notes.busy,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 84.dp, minHeight = 48.dp)
+                ) {
+                    Text("取消", fontSize = 15.sp)
+                }
+                Button(
+                    onClick = notes::save,
+                    enabled = !notes.busy,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(
+                        if (notes.busy) "保存中…" else if (draft.secret) "加密保存" else "保存笔记",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 }

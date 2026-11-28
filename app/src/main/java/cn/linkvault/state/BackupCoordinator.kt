@@ -211,7 +211,10 @@ internal class BackupCoordinator(
                 throw e
             } catch (_: Exception) {
                 savedState.importPreviewActive = false
-                clearPreviewFilesAsync()
+                withContext(Dispatchers.IO) {
+                    previewFile.delete()
+                    securePreviewFile.delete()
+                }
                 fail("导入预览已失效，请重新选择备份文件")
             }
         }

@@ -221,11 +221,10 @@ class VisualTest {
         rule.onNodeWithContentDescription("返回").performClick()
         rule.onNodeWithText("放弃编辑").performClick()
         rule.onNodeWithContentDescription("返回").performClick()
-        rule.onNodeWithContentDescription("展开标签筛选").performClick()
-        rule.onNodeWithText("管理标签").performClick()
+        rule.onNode(hasText("标签") and hasClickAction()).performClick()
         rule.onAllNodesWithText("2 条").onFirst().assertExists()
         capture("04-tags-light")
-        rule.onNodeWithContentDescription("设置").performClick()
+        rule.onNode(hasText("设置") and hasClickAction()).performClick()
         capture("05-settings-light")
         // AI 翻译默认收起，展开后的配置表单是这一版新增的主要入口，单独拍一张。
         rule.runOnIdle {
@@ -293,23 +292,20 @@ class VisualTest {
         rule.onAllNodesWithText("显示").onFirst().performClick()
         capture("11-notes-unlocked-light")
         // 改密码弹窗同样拍不出来，这里只验收入口在设置页里存在。
-        rule.onNodeWithContentDescription("设置").performClick()
-        rule.onNodeWithText("备份与更新").performScrollTo().performClick()
+        rule.onNode(hasText("设置") and hasClickAction()).performClick()
         rule.onNodeWithText("修改主密码").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithContentDescription("返回").performClick()
         // 提示条的纯文本分支：链接那条 1.4.0 已经拍过，这里要的是「存为笔记」那颗按钮和它下面
         // 那行「存下来是明文笔记」。口令样子的内容无所谓——它只存在于测试沙箱。
-        rule.onNodeWithText("收藏").performClick()
+        rule.onNode(hasText("收藏") and hasClickAction()).performClick()
         val clipboard = rule.activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("label", "工位机登录口令 Vault@2026 每季度换一次"))
         rule.runOnIdle { vm.checkClipboard(rule.activity) }
         rule.waitUntil(20000) { rule.runOnIdle { vm.clipboardText != null } }
         capture("13-clipboard-text-light")
         rule.runOnIdle { vm.dismissClipboard() }
-        rule.onNodeWithContentDescription("设置").performClick()
-        rule.onNodeWithText("外观").performScrollTo().performClick()
+        rule.onNode(hasText("设置") and hasClickAction()).performClick()
         rule.onNodeWithText("深色").performScrollTo().performClick()
-        rule.onNodeWithText("收藏").performClick()
+        rule.onNode(hasText("收藏") and hasClickAction()).performClick()
         capture("06-collection-dark")
         val uri = Uri.parse("content://cn.linkvault.test/backup.json")
         Shadows.shadowOf(rule.activity.contentResolver).registerInputStream(uri, Backup.encode(samples).inputStream())

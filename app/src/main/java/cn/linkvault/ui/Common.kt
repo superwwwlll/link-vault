@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -105,12 +106,15 @@ internal fun SearchBox(
         },
         shape = RoundedCornerShape(10.dp),
         colors = quietFillColors(),
-        modifier = modifier.fillMaxWidth().focusRequester(focus)
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .focusRequester(focus)
     )
 }
 
 /**
- * 统一的细下划线文字页签项（供书架范围切换与详情页原文/译文切换共享，消除重复下划线绘制代码）。
+ * 统一的细下划线文字页签项（供书架范围切换与详情页原文/译文切换共享，默认采用干净无衬线体）。
  */
 @Composable
 internal fun UnderlineTabItem(
@@ -120,7 +124,7 @@ internal fun UnderlineTabItem(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp),
     fontFamily: FontFamily? = null,
-    selectedWeight: FontWeight = FontWeight.Medium
+    selectedWeight: FontWeight = FontWeight.SemiBold
 ) {
     Column(
         modifier = modifier
@@ -134,14 +138,16 @@ internal fun UnderlineTabItem(
         val line = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
         Text(
             label,
-            Modifier.drawBehind {
-                val stroke = 2.dp.toPx()
-                val y = size.height - stroke / 2f
-                drawLine(line, Offset(0f, y), Offset(size.width, y), stroke)
-            },
+            Modifier
+                .drawBehind {
+                    val stroke = 2.dp.toPx()
+                    val y = size.height - stroke / 2f
+                    drawLine(line, Offset(0f, y), Offset(size.width, y), stroke)
+                }
+                .padding(vertical = 4.dp),
             fontFamily = fontFamily,
-            fontSize = 17.sp,
-            lineHeight = 22.sp,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
             fontWeight = if (selected) selectedWeight else FontWeight.Normal,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -236,33 +242,42 @@ internal fun EmptyState(icon: ImageVector, title: String, subtitle: String = "")
 
 @Composable
 internal fun PageToolbar(title: String, onBack: () -> Unit, subtitle: String = "", action: (@Composable () -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).background(MaterialTheme.colorScheme.surface),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) { Icon(Glyph.Back, "返回", tint = MaterialTheme.colorScheme.onSurface) }
-        Column(Modifier.weight(1f)) {
-            Text(title, fontFamily = ReadingSerif, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-            if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(Glyph.Back, "返回", tint = MaterialTheme.colorScheme.onSurface)
+            }
+            Column(Modifier.weight(1f)) {
+                if (title.isNotEmpty()) {
+                    Text(
+                        title,
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        subtitle,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            action?.invoke()
         }
-        action?.invoke()
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
-
-@Composable
-internal fun readingLineColors() = TextFieldDefaults.colors(
-    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-    disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    focusedContainerColor = Color.Transparent,
-    unfocusedContainerColor = Color.Transparent,
-    disabledContainerColor = Color.Transparent,
-    cursorColor = MaterialTheme.colorScheme.primary,
-    focusedIndicatorColor = MaterialTheme.colorScheme.outline,
-    unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant,
-    disabledIndicatorColor = MaterialTheme.colorScheme.outlineVariant,
-    errorIndicatorColor = MaterialTheme.colorScheme.error
-)
 
 @Composable
 internal fun quietFillColors() = TextFieldDefaults.colors(

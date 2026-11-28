@@ -26,6 +26,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -57,7 +59,9 @@ fun VaultScreen(vm: VaultViewModel) {
     val editing = d != null || nd != null
     val detail = vm.items.firstOrNull { it.id == vm.detailId }
     val collectionListState = rememberLazyListState()
+    val notesListState = rememberLazyListState()
     val fabShown = rememberFabShown(collectionListState)
+    val notesFabShown = rememberFabShown(notesListState)
     var collectionSelection by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
     val undo = vm.deletionUndo
@@ -177,30 +181,114 @@ fun VaultScreen(vm: VaultViewModel) {
             if (conversationKey != null) {
                 // 独立对话页自己提供随输入法抬升的输入栏。
             } else if (nd != null || d != null) {
-                Spacer(Modifier.navigationBarsPadding())
+                // 编辑器自带底部随输入法抬升的拇指保存栏。
             } else if (vm.detailId == null && !vm.trashOpen) {
+                val unreadCount = remember(vm.items) { vm.items.count { !it.archived && !it.read } }
                 Column(Modifier.navigationBarsPadding().background(MaterialTheme.colorScheme.surface)) {
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                    val labels = listOf("收藏", "笔记")
-                    val icons = listOf(Glyph.Bookmark, Glyph.Note)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    val labels = listOf("收藏", "笔记", "标签", "设置")
+                    val icons = listOf(Glyph.Bookmark, Glyph.Note, Glyph.Tag, Glyph.Settings)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
                         labels.forEachIndexed { index, label ->
                             val selected = vm.tab == index
-                            val tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             Column(
-                                Modifier.weight(1f).heightIn(min = 48.dp).clickable { vm.tab(index) }.semantics { this.selected = selected }.padding(vertical = 4.dp),
+                                Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
+                                    .clickable { vm.tab(index) }
+                                    .semantics { this.selected = selected }
+                                    .padding(vertical = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Icon(icons[index], null, Modifier.size(22.dp), tint = tint)
-                                Text(label, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    Icon(icons[index], null, Modifier.padding(horizontal = 8.dp).size(21.dp), tint = tint)
+                                    if (index == 0 && unreadCount > 0) {
+                                        val badgeText = if (unreadCount > 99) "99+" else unreadCount.toString()
+                                        Text(
+                                            badgeText,
+                                            fontSize = 9.sp,
+                                            lineHeight = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clearAndSetSemantics {}
+                                                .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    label,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = tint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
                 }
             }
         },
-        floatingActionButton = {}
+        floatingActionButton = {
+            if (conversationKey == null && !editing && vm.detailId == null && !vm.trashOpen) {
+                when {
+                    vm.tab == 0 && fabShown && !collectionSelection -> {
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                vm.edit(Draft())
+                            },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = "收藏链接" }
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Glyph.Add, null, Modifier.size(18.dp))
+                                Text("收录", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
+                    vm.tab == 1 && notesFabShown -> {
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                vm.notes.create()
+                            },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            shadowElevation = 3.dp,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = "新建笔记" }
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Glyph.Add, null, Modifier.size(18.dp))
+                                Text("记一笔", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             if (vm.busy || vm.notes.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -252,16 +340,19 @@ fun VaultScreen(vm: VaultViewModel) {
                     else { PageToolbar("收藏详情", vm::closeDetail); EmptyState(Glyph.Bookmark, if (vm.loading) "正在载入" else "这条收藏已不存在") }
                 }
                 vm.trashOpen -> TrashPage(vm, onBack = vm::closeTrash)
-                vm.tab == 1 -> NotesPage(vm)
+                vm.tab == 1 -> NotesPage(vm, listState = notesListState)
                 vm.tab == 2 -> TagsPage(vm)
                 vm.tab == 3 -> SettingsPage(vm, ::launchExport, ::launchExportHtml, ::launchExportPortalHtml, ::launchExportMarkdown, ::launchImport, ::launchFolder, ::launchSecureExport, ::launchSecureImport)
-                else -> CollectionPage(vm, onShare = ::share, onDelete = { deleteId = it.id }, onCopy = ::copyLink, onCopyMarkdown = ::copyMarkdown, onOpen = ::openLink, listState = collectionListState,
-                    onSelectionChange = { collectionSelection = it },
-                    showAdd = fabShown && !collectionSelection,
-                    onAdd = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        vm.edit(Draft())
-                    })
+                else -> CollectionPage(
+                    vm = vm,
+                    onShare = ::share,
+                    onDelete = { deleteId = it.id },
+                    onCopy = ::copyLink,
+                    onCopyMarkdown = ::copyMarkdown,
+                    onOpen = ::openLink,
+                    listState = collectionListState,
+                    onSelectionChange = { collectionSelection = it }
+                )
             }
         }
     }

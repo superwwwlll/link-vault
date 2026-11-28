@@ -27,13 +27,16 @@ class SettingsNavigationTest {
         rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
     }
 
-    @Test fun homeHasOnlyEntriesAndSystemBackReturnsBeforeLeavingSettings() {
+    @Test fun homeExposesInlineTogglesAndSubpageBackReturnsBeforeLeavingSettings() {
         val vm = openSettings()
+        rule.onNodeWithText("页面信息抓取").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("启用翻译").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("回收站").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("备份与更新").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("你的 API Key").assertDoesNotExist()
         rule.onNodeWithText("导出收藏").assertDoesNotExist()
-        rule.onNodeWithText("抓取").performScrollTo().performClick()
-        rule.onNodeWithText("页面信息抓取").assertIsDisplayed()
+        rule.onNodeWithText("AI 接口").performScrollTo().performClick()
+        rule.onNodeWithText("你的 API Key").performScrollTo().assertIsDisplayed()
         back()
         rule.runOnIdle { assertEquals(3, vm.tab) }
         rule.onNodeWithText("备份与更新").performScrollTo().assertIsDisplayed()
@@ -78,17 +81,14 @@ class SettingsNavigationTest {
         rule.runOnIdle { assertEquals(count - 1, vm.analysis.templates.size) }
     }
 
-    @Test fun translationDetailsAreCollapsedAndSharedInterfaceReturnsToTranslation() {
+    @Test fun translationToggleIsInlineOnHomeAndAiSubpageReturnsToHome() {
         openSettings()
-        rule.onNodeWithText("翻译").performScrollTo().performClick()
-        rule.onNodeWithText("一篇最多 24,000 字", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("详细隐私与用量说明").assertDoesNotExist()
-        rule.onNodeWithText("可能计费", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("配置 AI 接口").performScrollTo().performClick()
+        rule.onNodeWithText("启用翻译").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("可能计费", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("AI 接口").performScrollTo().performClick()
         rule.onNodeWithText("你的 API Key").performScrollTo().assertIsDisplayed()
         back()
-        rule.onNodeWithText("启用翻译").assertIsDisplayed()
-        rule.onNodeWithContentDescription("返回").performClick()
+        rule.onNodeWithText("启用翻译").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("备份与更新").performScrollTo().assertIsDisplayed()
     }
 
@@ -104,7 +104,7 @@ class SettingsNavigationTest {
         rule.onNodeWithText("选择备份文件").assertIsNotEnabled()
         rule.onNodeWithText("取消").performClick()
         back()
-        rule.onNodeWithText("外观").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("外观与列表").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("加密导出").assertDoesNotExist()
     }
 }
