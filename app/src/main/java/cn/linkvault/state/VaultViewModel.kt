@@ -736,6 +736,20 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
 
     fun paste(text: String, html: String) = extractText(text, html)
 
+    fun pasteFromClipboard(context: Context) {
+        val shared = Capture.clipboard(context)
+        if (shared.text.isBlank() && shared.html.isBlank()) fail("剪贴板里没有可用的文字")
+        else paste(shared.text, shared.html)
+    }
+
+    fun receiveIntent(intent: android.content.Intent?) {
+        val shared = Capture.fromShare(intent) ?: return
+        if (shared.text.isBlank() && shared.html.isBlank()) fail("分享中没有可识别的链接文字")
+        else receive(shared)
+        intent?.removeExtra(android.content.Intent.EXTRA_TEXT)
+        intent?.removeExtra("android.intent.extra.HTML_TEXT")
+    }
+
     fun receive(text: String) = receive(Shared(text))
 
     fun receive(shared: Shared) {

@@ -238,35 +238,16 @@ private fun CollectionScopes(scope: Int, onScope: (Int) -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         scopeLabels.forEachIndexed { index, label ->
-            val selected = scope == index
-            Column(
-                Modifier
+            UnderlineTabItem(
+                label = label,
+                selected = scope == index,
+                onClick = { onScope(index) },
+                modifier = Modifier
                     .testTag("collection-scope-$index")
-                    .semantics { this.selected = selected }
-                    .clickable { onScope(index) }
-                    .padding(horizontal = 12.dp)
-                    .heightIn(min = 48.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                val line = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-                Text(
-                    label,
-                    Modifier.drawBehind {
-                        val stroke = 2.dp.toPx()
-                        val y = size.height - stroke / 2f
-                        drawLine(line, Offset(0f, y), Offset(size.width, y), stroke)
-                    },
-                    fontFamily = ReadingSerif,
-                    fontSize = 17.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Visible
-                )
-            }
+                    .padding(horizontal = 12.dp),
+                fontFamily = ReadingSerif,
+                selectedWeight = FontWeight.Medium
+            )
         }
     }
 }
@@ -274,7 +255,6 @@ private fun CollectionScopes(scope: Int, onScope: (Int) -> Unit) {
 @Composable
 private fun CollectionSearch(value: String, onChange: (String) -> Unit, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
-    val dark = LocalVaultDark.current
     LaunchedEffect(Unit) { focus.requestFocus() }
     TextField(
         value = value,
@@ -290,14 +270,7 @@ private fun CollectionSearch(value: String, onChange: (String) -> Unit, onClose:
             }
         },
         shape = RoundedCornerShape(10.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = if (dark) NightFill else DayFill,
-            unfocusedContainerColor = if (dark) NightFill else DayFill,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            cursorColor = MaterialTheme.colorScheme.primary
-        ),
+        colors = quietFillColors(),
         modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("collection-search")
     )
 }

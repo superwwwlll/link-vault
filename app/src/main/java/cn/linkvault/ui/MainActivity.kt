@@ -15,9 +15,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) receive(intent)
+        if (savedInstanceState == null) vm.receiveIntent(intent)
         setContent {
-            val dark = when (vm.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            val dark = resolveDarkTheme(vm.theme, isSystemInDarkTheme())
             // 解锁期间禁止截屏：屏幕上正明文显示着账号口令，一次截屏就把它交给了相册。
             val unlocked = vm.notes.unlocked
             SideEffect {
@@ -41,12 +41,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         vm.notes.lock()
     }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receive(intent) }
-    private fun receive(intent: Intent?) {
-        val shared = Capture.fromShare(intent) ?: return
-        if (shared.text.isBlank() && shared.html.isBlank()) vm.fail("分享中没有可识别的链接文字")
-        else vm.receive(shared)
-        intent?.removeExtra(Intent.EXTRA_TEXT)
-        intent?.removeExtra("android.intent.extra.HTML_TEXT")
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        vm.receiveIntent(intent)
     }
 }

@@ -25,8 +25,8 @@ internal fun TagInput(vm: VaultViewModel, draft: Draft) {
     val common = Links.tagTotals(vm.items).map { it.first }.filter { Links.tagKey(it) !in selectedKeys }
 
     fun update(tags: List<String>): Boolean {
-        val joined = parseTags(tags.joinToString(",")).joinToString(",")
-        if (joined.length > 1000) {
+        val joined = TagRules.formatCsv(tags)
+        if (joined.length > VaultLimits.MAX_TAGS_CHARS) {
             vm.fail("标签长度已达上限")
             return false
         }
@@ -58,7 +58,7 @@ internal fun TagInput(vm: VaultViewModel, draft: Draft) {
         }
         TextField(input, { value ->
             if (value.any { it in ",，;；\n" }) commit(value)
-            else if ((selected.joinToString(",") + "," + value).length <= 1000) input = value
+            else if ((selected.joinToString(",") + "," + value).length <= VaultLimits.MAX_TAGS_CHARS) input = value
             else vm.fail("标签长度已达上限")
         }, enabled = !vm.busy, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = 26.sp),

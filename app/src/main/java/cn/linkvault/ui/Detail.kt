@@ -308,32 +308,13 @@ private fun QuietChoice(items: List<String>, selected: String, onSelect: (String
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEach { label ->
-            val chosen = label == selected
-            Column(
-                Modifier
-                    .semantics { this.selected = chosen }
-                    .clickable { onSelect(label) }
-                    .padding(end = 20.dp)
-                    .heightIn(min = 48.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                val line = if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent
-                Text(
-                    label,
-                    Modifier.drawBehind {
-                        val stroke = 2.dp.toPx()
-                        val y = size.height - stroke / 2f
-                        drawLine(line, Offset(0f, y), Offset(size.width, y), stroke)
-                    },
-                    fontSize = 17.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+            UnderlineTabItem(
+                label = label,
+                selected = label == selected,
+                onClick = { onSelect(label) },
+                modifier = Modifier.padding(end = 20.dp),
+                selectedWeight = FontWeight.SemiBold
+            )
         }
     }
 }

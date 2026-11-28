@@ -54,7 +54,7 @@ internal fun TagsPage(vm: VaultViewModel) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("原标签：$tag", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                 if (existing != null) Text("不删除收藏。", fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextField(renameValue, { renameValue = it.take(1000) }, label = { Text("新标签名") },
+                TextField(renameValue, { renameValue = it.take(VaultLimits.MAX_TAGS_CHARS) }, label = { Text("新标签名") },
                     enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), minLines = 1, maxLines = 4,
                     shape = RoundedCornerShape(10.dp), colors = quietFillColors())
                 TextButton(onClick = { renameTarget = null }, enabled = !vm.busy, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -78,7 +78,7 @@ internal fun TagsPage(vm: VaultViewModel) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Text("原标签：$source", fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                    TextField(mergeQuery, { mergeQuery = it.take(1000) }, label = { Text("查找目标标签") }, singleLine = true,
+                    TextField(mergeQuery, { mergeQuery = it.take(VaultLimits.MAX_TAGS_CHARS) }, label = { Text("查找目标标签") }, singleLine = true,
                         enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), colors = quietFillColors())
                 }
                 if (candidates.isEmpty()) item { Text("没有匹配的标签", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -111,7 +111,7 @@ internal fun TagsPage(vm: VaultViewModel) {
             Text("标签", Modifier.weight(1f), fontFamily = ReadingSerif, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
         }
         SearchBox(
-            query, { query = it.take(1000) }, "查找标签",
+            query, { query = it.take(VaultLimits.MAX_TAGS_CHARS) }, "查找标签",
             if (searchExpanded) Modifier.weight(1f).padding(horizontal = 8.dp) else Modifier.width(48.dp),
             onExpandedChange = { searchExpanded = it }, initiallyExpanded = searchExpanded
         )

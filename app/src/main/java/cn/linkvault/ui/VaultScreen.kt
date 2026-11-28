@@ -39,12 +39,7 @@ fun VaultScreen(vm: VaultViewModel) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
-    val isSystemDark = isSystemInDarkTheme()
-    val isDark = when (vm.theme) {
-        "dark" -> true
-        "light" -> false
-        else -> isSystemDark
-    }
+    val isDark = resolveDarkTheme(vm.theme, isSystemInDarkTheme())
     var deleteId by rememberSaveable { mutableStateOf<Long?>(null) }
     var cancelConfirm by rememberSaveable { mutableStateOf(false) }
     var noteCancelConfirm by rememberSaveable { mutableStateOf(false) }
@@ -103,7 +98,7 @@ fun VaultScreen(vm: VaultViewModel) {
                 .setColorScheme(if (isDark) CustomTabsIntent.COLOR_SCHEME_DARK else CustomTabsIntent.COLOR_SCHEME_LIGHT)
                 .setDefaultColorSchemeParams(
                     CustomTabColorSchemeParams.Builder()
-                        .setToolbarColor(if (isDark) 0xFF221C16.toInt() else 0xFFFFFFFF.toInt())
+                        .setToolbarColor(browserToolbarArgb(isDark))
                         .build()
                 )
                 .build()
@@ -183,7 +178,7 @@ fun VaultScreen(vm: VaultViewModel) {
                 TextButton(onClick = vm::importPending, enabled = !editing && conversationKey == null && !vm.busy && vm.preview == null) { Text(if (!editing && conversationKey == null) "有一条待收分享 · 点击处理" else "新分享已暂存，当前内容不受影响") }
             }
             vm.message?.let { text ->
-                Banner(text, BannerTone.Info, action = { IconButton(onClick = vm::clearMessage, modifier = Modifier.size(48.dp)) { Icon(Glyph.Close, "关闭提示", Modifier.size(15.dp)) } })
+                Banner(text, action = { IconButton(onClick = vm::clearMessage, modifier = Modifier.size(48.dp)) { Icon(Glyph.Close, "关闭提示", Modifier.size(15.dp)) } })
             }
             if (d == null && vm.detailId == null && vm.tab == 0 && !vm.updateBannerDismissed) {
                 vm.available?.let { info ->

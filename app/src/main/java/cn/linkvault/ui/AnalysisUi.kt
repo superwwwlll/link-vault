@@ -144,7 +144,7 @@ internal fun AnalysisPanel(vm: VaultViewModel, key: String) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("标题与标签建议", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         SelectionContainer { Text(record.suggestedTitle, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { record.suggestedTags.forEach { TagPill(it) } }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { record.suggestedTags.forEach { TagChip(it) } }
                         TextButton(onClick = { confirmApply = true }, enabled = state == null) { Text("应用标题与标签") }
                 }
             }

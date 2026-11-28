@@ -35,14 +35,10 @@ internal fun EditorPage(vm: VaultViewModel, draft: Draft, onBack: () -> Unit) {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             }
             EditorCaption("链接")
-            EditorField(draft.url, { vm.edit(draft.copy(url = it.take(16000))) }, "", !vm.busy, minLines = 2, maxLines = 5)
+            EditorField(draft.url, { vm.edit(draft.copy(url = it.take(VaultLimits.MAX_URL_CHARS))) }, "", !vm.busy, minLines = 2, maxLines = 5)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
-                    onClick = {
-                        val shared = Capture.clipboard(context)
-                        if (shared.text.isBlank() && shared.html.isBlank()) vm.fail("剪贴板里没有可用的文字")
-                        else vm.paste(shared.text, shared.html)
-                    },
+                    onClick = { vm.pasteFromClipboard(context) },
                     enabled = !vm.busy,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("粘贴并提取", color = MaterialTheme.colorScheme.primary) }
@@ -57,9 +53,9 @@ internal fun EditorPage(vm: VaultViewModel, draft: Draft, onBack: () -> Unit) {
                 }
             }
             EditorCaption("标题", trailing = if (draft.title.isBlank() && draft.url.isNotBlank()) Links.readable(draft.url).takeIf { it.isNotEmpty() }?.let { "自动：$it" }.orEmpty() else "")
-            EditorField(draft.title, { vm.edit(draft.copy(title = it.take(200))) }, "", !vm.busy)
+            EditorField(draft.title, { vm.edit(draft.copy(title = it.take(VaultLimits.MAX_TITLE_CHARS))) }, "", !vm.busy)
             EditorCaption("一句")
-            EditorField(draft.notes, { vm.edit(draft.copy(notes = it.take(8000))) }, "", !vm.busy, minLines = 4, maxLines = 9)
+            EditorField(draft.notes, { vm.edit(draft.copy(notes = it.take(VaultLimits.MAX_BOOKMARK_NOTES_CHARS))) }, "", !vm.busy, minLines = 4, maxLines = 9)
             EditorCaption("标签")
             TagInput(vm, draft)
         }

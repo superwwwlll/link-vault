@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 与 Compose 侧 NightColors.background 保持一致。 -->
-    <color name="vault_background">#FF161615</color>
+    <!-- 与 Compose 侧 NightColors.background 保持一致，由 ThemeTest 自动核验。 -->
+    <color name="vault_background">#FF221C16</color>
 </resources>
