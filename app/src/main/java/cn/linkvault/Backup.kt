@@ -22,12 +22,12 @@ object Backup {
     const val VERSION = 2
     /** 一键备份的文件名前缀。清理旧备份时只认这个前缀，文件夹里别人的文件一概不碰。 */
     const val BACKUP_PREFIX = "链藏备份-"
-    private const val MAX_TITLE = 200
-    private const val MAX_NOTES = 8000
-    private const val MAX_SUMMARY = 8000
-    private const val MAX_SITE = 200
-    private const val MAX_IMAGE = 500
-    private const val MAX_TAGS = 1000
+    private const val MAX_TITLE = VaultLimits.MAX_TITLE_CHARS
+    private const val MAX_NOTES = VaultLimits.MAX_BOOKMARK_NOTES_CHARS
+    private const val MAX_SUMMARY = VaultLimits.MAX_SUMMARY_CHARS
+    private const val MAX_SITE = VaultLimits.MAX_SITE_NAME_CHARS
+    private const val MAX_IMAGE = VaultLimits.MAX_IMAGE_URL_CHARS
+    private const val MAX_TAGS = VaultLimits.MAX_TAGS_CHARS
 
     /**
      * 从文件夹里的文件名中挑出该删掉的那些：只认「链藏备份-*.json」，按文件名从新到旧排，
@@ -38,17 +38,8 @@ object Backup {
             .sortedDescending()
             .drop(keep.coerceAtLeast(0))
 
-    fun read(input: InputStream): ByteArray {
-        val output = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            require(output.size() + n <= MAX_BYTES) { "备份超过 10 MB 上限" }
-            output.write(buffer, 0, n)
-        }
-        return output.toByteArray()
-    }
+    fun read(input: InputStream): ByteArray =
+        Streams.readBoundedOrThrow(input, MAX_BYTES, "备份超过 10 MB 上限")
 
     fun decode(bytes: ByteArray): List<Bookmark> = decodeContents(bytes).bookmarks
 
@@ -96,15 +87,15 @@ object Backup {
 
         val bookmarks = (0 until rows.length()).map { index ->
             val row = rows.opt(index) as? JSONObject ?: error("第 ${index + 1} 条收藏格式错误")
-            val url = required(row, "url", 16000).trim()
+            val url = required(row, "url", VaultLimits.MAX_URL_CHARS).trim()
             val key = Links.canonical(url)
             val title = required(row, "title", MAX_TITLE)
             val notes = required(row, "notes", MAX_NOTES)
             val rawTags = row.opt("tags") as? JSONArray ?: error("标签必须是数组")
-            require(rawTags.length() <= 500) { "标签数量过多" }
+            require(rawTags.length() <= VaultLimits.MAX_TAGS_PER_ITEM) { "标签数量过多" }
             val tags = (0 until rawTags.length()).map {
                 val value = rawTags.opt(it)
-                require(value is String && value.isNotBlank() && value.length <= MAX_TAGS && parseTags(value) == listOf(value)) { "标签格式错误" }
+                require(value is String && TagRules.isValidSingleTag(value, MAX_TAGS)) { "标签格式错误" }
                 value
             }.distinct().joinToString(",")
             require(tags.length <= MAX_TAGS) { "标签总长度超过上限" }
@@ -261,7 +252,7 @@ object Backup {
             val rawTitle = m.groupValues[2]
             val href = hrefRegex.find(attrs)?.groupValues?.get(1)?.trim() ?: continue
             if (!href.startsWith("http://", ignoreCase = true) && !href.startsWith("https://", ignoreCase = true)) continue
-            if (href.length > 16000) continue
+            if (href.length > VaultLimits.MAX_URL_CHARS) continue
 
             val dateVal = addDateRegex.find(attrs)?.groupValues?.get(1)?.toLongOrNull()
             val createdAt = when {
@@ -270,8 +261,8 @@ object Backup {
                 else -> dateVal
             }
             val rawTags = tagsRegex.find(attrs)?.groupValues?.get(1) ?: ""
-            val tags = rawTags.split(",", ";").map { it.trim() }.filter { it.isNotBlank() && it.length <= 50 }.distinct().take(10).joinToString(",")
-            val title = unescapeHtml(rawTitle).trim().take(MAX_TITLE)
+            val tags = parseTags(rawTags).filter { it.length <= 50 }.take(10).joinToString(",")
+            val title = Html.decodeEntities(rawTitle).trim().take(MAX_TITLE)
             val canonical = Links.canonical(href)
 
             list.add(
@@ -299,13 +290,13 @@ object Backup {
         sb.append("<H1>Bookmarks</H1>\n")
         sb.append("<DL><p>\n")
         items.forEach { item ->
-            val tagsAttr = if (item.tags.isNotBlank()) " TAGS=\"${escapeHtml(item.tags)}\"" else ""
+            val tagsAttr = if (item.tags.isNotBlank()) " TAGS=\"${Html.escape(item.tags)}\"" else ""
             val addDateAttr = " ADD_DATE=\"${item.createdAt / 1000}\""
-            val title = if (item.title.isNotBlank()) escapeHtml(item.title) else escapeHtml(item.url)
-            sb.append("    <DT><A HREF=\"${escapeHtml(item.url)}\"$addDateAttr$tagsAttr>$title</A>\n")
+            val title = if (item.title.isNotBlank()) Html.escape(item.title) else Html.escape(item.url)
+            sb.append("    <DT><A HREF=\"${Html.escape(item.url)}\"$addDateAttr$tagsAttr>$title</A>\n")
             if (item.notes.isNotBlank() || item.summary.isNotBlank()) {
                 val desc = listOf(item.notes, item.summary).filter { it.isNotBlank() }.joinToString(" — ")
-                sb.append("    <DD>${escapeHtml(desc)}\n")
+                sb.append("    <DD>${Html.escape(desc)}\n")
             }
         }
         sb.append("</DL><p>\n")
@@ -571,11 +562,11 @@ object Backup {
         sb.append("    <div class=\"sub\">离线个人知识主页 · 纯本地生成</div>\n")
         sb.append("    <div class=\"search-box\"><input id=\"search\" type=\"search\" placeholder=\"输入关键词实时检索标题、链接、标签、手记…\" autocomplete=\"off\" /></div>\n")
 
-        val allTags = items.flatMap { parseTags(it.tags) }.groupingBy { it }.eachCount()
+        val allTags = Links.tagTotals(items)
         sb.append("    <div class=\"tags-bar\" id=\"tagsBar\">\n")
         sb.append("      <button class=\"tag-btn active\" data-tag=\"\">全部 (${items.size})</button>\n")
-        allTags.toList().sortedByDescending { it.second }.forEach { (tag, count) ->
-            sb.append("      <button class=\"tag-btn\" data-tag=\"${escapeHtml(tag)}\">${escapeHtml(tag)} ($count)</button>\n")
+        allTags.sortedByDescending { it.second }.forEach { (tag, count) ->
+            sb.append("      <button class=\"tag-btn\" data-tag=\"${Html.escape(tag)}\">${Html.escape(tag)} ($count)</button>\n")
         }
         sb.append("    </div>\n")
         sb.append("    <div class=\"stats\" id=\"stats\">共 ${items.size} 条收藏</div>\n")
@@ -583,33 +574,33 @@ object Backup {
 
         sb.append("  <div class=\"grid\" id=\"grid\">\n")
         items.forEach { item ->
-            val host = runCatching { java.net.URI(item.url).host.orEmpty() }.getOrDefault("")
+            val host = Links.rawHost(item.url)
             val initial = host.filter { it.isLetter() }.firstOrNull()?.uppercaseChar()?.toString() ?: "L"
             val title = if (item.title.isNotBlank()) item.title else item.url
             val tagsList = parseTags(item.tags)
-            val searchData = escapeHtml((item.title + " " + item.url + " " + item.tags + " " + item.notes + " " + item.summary).lowercase())
+            val searchData = Html.escape((item.title + " " + item.url + " " + item.tags + " " + item.notes + " " + item.summary).lowercase())
 
-            sb.append("    <div class=\"card\" data-search=\"$searchData\" data-tags=\"${escapeHtml(item.tags.lowercase())}\">\n")
+            sb.append("    <div class=\"card\" data-search=\"$searchData\" data-tags=\"${Html.escape(item.tags.lowercase())}\">\n")
             sb.append("      <div class=\"card-header\">\n")
-            sb.append("        <div class=\"site-badge\">${escapeHtml(initial)}</div>\n")
+            sb.append("        <div class=\"site-badge\">${Html.escape(initial)}</div>\n")
             sb.append("        <div class=\"title-area\">\n")
-            sb.append("          <a class=\"title-link\" href=\"${escapeHtml(item.url)}\" target=\"_blank\" rel=\"noopener noreferrer\">${escapeHtml(title)}</a>\n")
-            sb.append("          <div class=\"site-host\">${escapeHtml(host.ifBlank { item.url })}</div>\n")
+            sb.append("          <a class=\"title-link\" href=\"${Html.escape(item.url)}\" target=\"_blank\" rel=\"noopener noreferrer\">${Html.escape(title)}</a>\n")
+            sb.append("          <div class=\"site-host\">${Html.escape(host.ifBlank { item.url })}</div>\n")
             sb.append("        </div>\n")
             sb.append("      </div>\n")
             if (item.summary.isNotBlank()) {
-                sb.append("      <div class=\"desc\">${escapeHtml(item.summary)}</div>\n")
+                sb.append("      <div class=\"desc\">${Html.escape(item.summary)}</div>\n")
             }
             if (item.notes.isNotBlank()) {
-                sb.append("      <div class=\"notes\">💭 ${escapeHtml(item.notes)}</div>\n")
+                sb.append("      <div class=\"notes\">💭 ${Html.escape(item.notes)}</div>\n")
             }
             sb.append("      <div class=\"card-footer\">\n")
             sb.append("        <div class=\"card-tags\">\n")
             tagsList.forEach { tag ->
-                sb.append("          <span class=\"card-tag\">#${escapeHtml(tag)}</span>\n")
+                sb.append("          <span class=\"card-tag\">#${Html.escape(tag)}</span>\n")
             }
             sb.append("        </div>\n")
-            sb.append("        <button class=\"copy-btn\" data-url=\"${escapeHtml(item.url)}\">复制</button>\n")
+            sb.append("        <button class=\"copy-btn\" data-url=\"${Html.escape(item.url)}\">复制</button>\n")
             sb.append("      </div>\n")
             sb.append("    </div>\n")
         }
@@ -679,21 +670,6 @@ object Backup {
 
         return sb.toString().toByteArray(Charsets.UTF_8)
     }
-
-    private fun escapeHtml(text: String): String = text
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&#39;")
-
-    private fun unescapeHtml(text: String): String = text
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ")
 
     fun countNew(items: List<Bookmark>, existing: List<Bookmark>): Int =
         (items.map { it.canonical }.toSet() - existing.map { it.canonical }.toSet()).size

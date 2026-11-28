@@ -263,8 +263,8 @@ internal fun SettingsPage(
                     singleLine = true,
                     enabled = !vm.busy,
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    supportingText = if (securePassword.isNotEmpty() && securePassword.length < 8) {
-                        { Text("至少 8 位") }
+                    supportingText = if (securePassword.isNotEmpty() && securePassword.length < NoteCrypto.MIN_PASSWORD) {
+                        { Text("至少 ${NoteCrypto.MIN_PASSWORD} 位") }
                     } else null,
                     shape = RoundedCornerShape(10.dp),
                     colors = quietFillColors(),
@@ -273,7 +273,7 @@ internal fun SettingsPage(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !vm.busy && securePassword.length >= 8,
+                    enabled = !vm.busy && securePassword.length >= NoteCrypto.MIN_PASSWORD,
                     modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         val password = securePassword

@@ -22,22 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal enum class TagSort(val label: String) {
-    COUNT("数量最多"), NAME("名称 A–Z")
-}
-
-internal fun visibleTags(totals: List<Pair<String, Int>>, query: String, sort: TagSort): List<Pair<String, Int>> {
-    val filtered = totals.filter { it.first.contains(query, ignoreCase = true) }
-    val byName = compareBy<Pair<String, Int>> { Links.tagKey(it.first) }.thenBy { it.first }
-    return filtered.sortedWith(if (sort == TagSort.COUNT) compareByDescending<Pair<String, Int>> { it.second }.then(byName) else byName)
-}
-
-internal fun validTagRename(from: String, to: String): Boolean {
-    val target = to.trim()
-    return target.isNotEmpty() && target.length <= 1000 && parseTags(target).singleOrNull() == target &&
-        Links.tagKey(from) != Links.tagKey(target)
-}
-
 @Composable
 internal fun TagsPage(vm: VaultViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
