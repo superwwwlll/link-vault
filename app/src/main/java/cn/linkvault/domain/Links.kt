@@ -253,19 +253,7 @@ object Links {
         }
     }
 
-    // ---------------------------------------------------------------- 标签归一键与统计
+    // ---------------------------------------------------------------- 标签归一键
 
     fun tagKey(tag: String): String = TagRules.key(tag)
-
-    fun tagTotals(items: List<Bookmark>): List<Pair<String, Int>> = TagRules.totals(items.map { it.tags })
-}
-
-fun matches(item: Bookmark, search: String, tag: String): Boolean {
-    val wanted = Links.tagKey(tag)
-    val tagOk = tag.isEmpty() || parseTags(item.tags).any { Links.tagKey(it) == wanted }
-    if (!tagOk) return false
-    if (search.isBlank()) return true
-    val needle = search.trim()
-    return listOf(item.title, item.url, item.notes, item.tags, item.summary, item.siteName)
-        .any { it.contains(needle, ignoreCase = true) }
 }

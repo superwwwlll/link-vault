@@ -8,11 +8,11 @@
 
 | 层级 | 目录 | 允许依赖 | 职责与边界约束 |
 | :--- | :--- | :--- | :--- |
-| 展示与交互层 | `ui/` | `state/`, `domain/`, `core/` | Compose 界面、`VaultTheme`、`Glyph`、`MainActivity`。禁止直接访问 `Net`、`VaultDb`、`SharedPreferences`、`Snapshots` 写删、`AnalysisStore`。 |
-| 状态与编排层 | `state/` | `data/`, `domain/`, `core/` | `VaultViewModel` 门面及各子域控制器（`NotesController`、`AnalysisController`、`BackupCoordinator`、`UpdateController`、`BusyRunner`）。管理协程生命周期、互斥门控、撤销令牌与内存密钥会话。禁止依赖 Compose UI 组件（仅允许 `androidx.compose.runtime` 状态原语）。 |
-| 数据与外部协议层 | `data/` | `domain/`, `core/` | Room 数据库与迁移、`VaultPreferences`、`VaultSavedState`、本地快照/AI 存储、内存图片解码缓存、HTTPS 网络传输、OpenAI 兼容协议、备份编解码、应用自更新。禁止依赖 `state/` 或 `ui/`。 |
-| 领域规则层 | `domain/` | `core/` | URL 规范化与去重、标签规则、离线标题清洗、HTML 实体与正文提取、`LVNOTE` 密文封套与 `KeySession`。纯内存计算，禁止任何文件/数据库/网络/Compose 依赖。 |
-| 基础设施内核层 | `core/` | 仅 JDK / Android 基础标量 API | 权威常量 `VaultLimits`、密码学原语 `VaultCrypto`、摘要与密钥脱敏 `Hashes`/`Secrets`、限长流工具 `Streams`、线程安全时间格式 `Stamp`。 |
+| 展示与交互层 | `ui/` | `state/`, `domain/`, `core/` 及只读数据模型/缩略图缓存 | Compose 界面、`VaultTheme`、`Glyph`、`MainActivity`。禁止直接访问 `VaultDb`/DAO、`VaultPreferences`、`VaultSavedState`、`Net`、`Snapshots`、`AnalysisStore`、`AiClient`、`Translate`、`Backup`、`SecureBackup`、`Updater`、`Capture`。 |
+| 状态与编排层 | `state/` | `data/`, `domain/`, `core/` | `VaultViewModel` 门面及各子域控制器（`NotesController`、`AnalysisController`、`BackupCoordinator`、`UpdateController`、`BusyRunner`）。管理协程生命周期、互斥门控、撤销令牌与内存密钥会话。禁止依赖 `ui/` 或 Compose UI 组件（仅允许 `androidx.compose.runtime` 状态原语）。 |
+| 数据与外部协议层 | `data/` | `domain/`, `core/` | Room 数据库与迁移、`VaultPreferences`、`VaultSavedState`、本地快照/AI 存储、内存图片解码缓存、HTTPS 网络传输、OpenAI 兼容协议、备份编解码、应用自更新。禁止依赖 `state/`、`ui/` 或任何 `androidx.compose.*`。 |
+| 领域规则层 | `domain/` | `core/` | URL 规范化与去重、标签规则、离线标题清洗、HTML 实体与正文提取、`LVNOTE` 密文封套与 `KeySession`。纯 JVM 计算，禁止任何 `android.*`、`androidx.*`、文件/数据库/网络依赖。 |
+| 基础设施内核层 | `core/` | 仅 JDK 标准库（`java.*` / `javax.crypto.*`） | 权威常量 `VaultLimits`、密码学原语 `VaultCrypto`、摘要与密钥脱敏 `Hashes`/`Secrets`、限长流工具 `Streams`、线程安全时间格式 `Stamp`。 |
 
 ## 2. 单一事实源（Single Source of Truth）
 

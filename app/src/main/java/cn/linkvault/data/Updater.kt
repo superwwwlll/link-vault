@@ -8,7 +8,6 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
-import java.security.MessageDigest
 import org.json.JSONObject
 
 /**
@@ -72,7 +71,7 @@ object Updater {
         try {
             Net.streamGet(url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, ACCEPT_HEADER, USER_AGENT) { declared, input ->
                 require(declared <= MAX_APK) { "安装包体积异常" }
-                val digest = MessageDigest.getInstance("SHA-256")
+                val digest = Hashes.newSha256()
                 var read = 0L
                 target.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)

@@ -65,6 +65,16 @@ internal object TagRules {
         if (tags.none { key(it) == targetKey }) return null
         return tags.filterNot { key(it) == targetKey }.joinToString(",")
     }
+
+    /** 按归一键匹配标签筛选，并在多文本字段上做不区分大小写的关键词匹配。 */
+    fun matchesFields(tagsCsv: String, search: String, filterTag: String, vararg fields: String): Boolean {
+        val wanted = key(filterTag)
+        val tagOk = filterTag.isEmpty() || parse(tagsCsv).any { key(it) == wanted }
+        if (!tagOk) return false
+        if (search.isBlank()) return true
+        val needle = search.trim()
+        return tagsCsv.contains(needle, ignoreCase = true) || fields.any { it.contains(needle, ignoreCase = true) }
+    }
 }
 
 /** 标签输入归一：中英文逗号、分号、换行都算分隔符，并按归一键去重。 */

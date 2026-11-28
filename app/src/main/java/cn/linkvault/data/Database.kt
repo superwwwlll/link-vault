@@ -35,6 +35,12 @@ data class Bookmark(
     val deletedAt: Long = 0
 )
 
+fun Links.tagTotals(items: List<Bookmark>): List<Pair<String, Int>> =
+    TagRules.totals(items.map { it.tags })
+
+fun matches(item: Bookmark, search: String, tag: String): Boolean =
+    TagRules.matchesFields(item.tags, search, tag, item.title, item.url, item.notes, item.summary, item.siteName)
+
 @Dao
 interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE deletedAt = 0 ORDER BY pinned DESC, createdAt DESC, id DESC")

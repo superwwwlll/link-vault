@@ -8,8 +8,11 @@ import java.security.MessageDigest
 internal object Hashes {
     private val HEX_DIGITS = "0123456789abcdef".toCharArray()
 
+    fun newSha256(): MessageDigest =
+        MessageDigest.getInstance("SHA-256")
+
     fun sha256(bytes: ByteArray): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(bytes)
+        newSha256().digest(bytes)
 
     fun sha256Hex(bytes: ByteArray): String = toHex(sha256(bytes))
 
