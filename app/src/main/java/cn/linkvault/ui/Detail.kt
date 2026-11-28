@@ -312,7 +312,8 @@ private fun QuietChoice(items: List<String>, selected: String, onSelect: (String
                 label = label,
                 selected = label == selected,
                 onClick = { onSelect(label) },
-                modifier = Modifier.padding(end = 20.dp),
+                modifier = Modifier.padding(end = 12.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp),
                 selectedWeight = FontWeight.SemiBold
             )
         }

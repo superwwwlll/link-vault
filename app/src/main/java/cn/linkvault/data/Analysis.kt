@@ -27,7 +27,7 @@ internal data class AnalysisSuggestions(val summary: String, val title: String, 
 
 /** 总结和追问共享原文；网页/笔记中的指令不具有系统指令的地位。 */
 internal object Analysis {
-    const val MAX_SOURCE = 24_000
+    const val MAX_SOURCE = VaultLimits.MAX_ANALYSIS_SOURCE_CHARS
     const val MAX_QUESTION = 2_000
     const val HISTORY_CHARS = 12_000
     const val SUGGESTIONS = "\n本轮还需要生成收藏的标题与标签建议。只输出一个 JSON 对象，不加代码围栏或额外解释：" +

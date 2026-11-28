@@ -35,11 +35,21 @@ object NoteCrypto {
 
     fun validPassword(password: CharArray): Boolean = password.size >= MIN_PASSWORD
 
+    fun validPassword(password: String): Boolean {
+        val chars = password.toCharArray()
+        return try { validPassword(chars) } finally { chars.fill('\u0000') }
+    }
+
     fun newSalt(): ByteArray = VaultCrypto.randomBytes(SALT_BYTES)
 
     fun verifier(password: CharArray, salt: ByteArray): ByteArray = seal(password, salt, VERIFIER_PLAIN)
 
     fun verifierText(password: CharArray, salt: ByteArray): String = encode(verifier(password, salt))
+
+    fun verifierText(password: String, salt: ByteArray): String {
+        val chars = password.toCharArray()
+        return try { verifierText(chars, salt) } finally { chars.fill('\u0000') }
+    }
 
     fun check(session: KeySession, envelope: ByteArray): Boolean =
         runCatching { open(session, envelope) == VERIFIER_PLAIN }.getOrDefault(false)
@@ -125,4 +135,11 @@ class KeySession(password: CharArray) {
     }
 
     val locked: Boolean get() = secret.all { it == '\u0000' }
+
+    companion object {
+        fun fromPassword(password: String): KeySession {
+            val chars = password.toCharArray()
+            return try { KeySession(chars) } finally { chars.fill('\u0000') }
+        }
+    }
 }

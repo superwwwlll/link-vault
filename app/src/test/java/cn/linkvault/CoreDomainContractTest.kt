@@ -90,4 +90,21 @@ class CoreDomainContractTest {
         assertNull(TagRules.removeFromCsv("设计", "不存在"))
         assertEquals("Design,AI", TagRules.mergeCsv("Design", listOf("design", "AI")))
     }
+
+    @Test fun legacyTabOrCarriageReturnTagsNormalizeCleanly() {
+        assertEquals(listOf("AI 阅读", "设计"), parseTags("AI\t阅读, 设计\r"))
+        assertEquals(true, TagRules.isValidBackupSingleTag("Legacy\tTag"))
+        assertEquals(false, TagRules.isValidBackupSingleTag(" Legacy "))
+        assertEquals(false, TagRules.isValidBackupSingleTag("A,B"))
+        assertEquals("Legacy Tag", TagRules.sanitizeSingleTag("Legacy\tTag"))
+    }
+
+    @Test fun keySessionFromPasswordLocksCleanly() {
+        val session = KeySession.fromPassword("correct-horse-battery")
+        val salt = NoteCrypto.newSalt()
+        val sealed = NoteCrypto.sealTextWith(session, salt, "机密")
+        assertEquals("机密", NoteCrypto.openText(session, sealed))
+        session.lock()
+        assertEquals(true, session.locked)
+    }
 }

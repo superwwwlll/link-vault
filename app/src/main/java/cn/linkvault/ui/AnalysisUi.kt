@@ -138,7 +138,7 @@ internal fun AnalysisPanel(vm: VaultViewModel, key: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel("AI 总结与对话", trailing = record?.template ?: ai.active.name)
         if (record != null) {
-            if (record.sourceChars > Analysis.MAX_SOURCE) Text("材料 ${record.sourceChars} 字，仅分析前 ${Analysis.MAX_SOURCE} 字。", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+            if (record.sourceChars > VaultLimits.MAX_ANALYSIS_SOURCE_CHARS) Text("材料 ${record.sourceChars} 字，仅分析前 ${VaultLimits.MAX_ANALYSIS_SOURCE_CHARS} 字。", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
             SelectionContainer { SnapshotMarkdownViewer(record.messages.first().text, expanded = true, showImages = false) }
             if (key.startsWith("b-") && record.suggestedTitle.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

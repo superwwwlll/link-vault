@@ -242,9 +242,8 @@ private fun CollectionScopes(scope: Int, onScope: (Int) -> Unit) {
                 label = label,
                 selected = scope == index,
                 onClick = { onScope(index) },
-                modifier = Modifier
-                    .testTag("collection-scope-$index")
-                    .padding(horizontal = 12.dp),
+                modifier = Modifier.testTag("collection-scope-$index"),
+                contentPadding = PaddingValues(horizontal = 12.dp),
                 fontFamily = ReadingSerif,
                 selectedWeight = FontWeight.Medium
             )

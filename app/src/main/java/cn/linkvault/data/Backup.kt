@@ -95,8 +95,8 @@ object Backup {
             require(rawTags.length() <= VaultLimits.MAX_TAGS_PER_ITEM) { "标签数量过多" }
             val tags = (0 until rawTags.length()).map {
                 val value = rawTags.opt(it)
-                require(value is String && TagRules.isValidSingleTag(value, MAX_TAGS)) { "标签格式错误" }
-                value
+                require(value is String && TagRules.isValidBackupSingleTag(value, MAX_TAGS)) { "标签格式错误" }
+                TagRules.sanitizeSingleTag(value)
             }.distinct().joinToString(",")
             require(tags.length <= MAX_TAGS) { "标签总长度超过上限" }
             val updatedAt = timestamp(row, "updatedAt") ?: error("收藏时间格式错误")

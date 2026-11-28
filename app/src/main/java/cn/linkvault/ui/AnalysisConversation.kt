@@ -66,7 +66,7 @@ internal fun AnalysisConversationPage(vm: VaultViewModel, key: String, onBack: (
                     if (summaryExpanded && record != null) {
                         Text("原总结 · ${record.template}", fontWeight = FontWeight.SemiBold)
                         SelectionContainer { SnapshotMarkdownViewer(messages.firstOrNull()?.text.orEmpty(), expanded = true, showImages = false) }
-                        if (record.sourceChars > Analysis.MAX_SOURCE) Text("材料 ${record.sourceChars} 字，仅分析前 ${Analysis.MAX_SOURCE} 字。",
+                        if (record.sourceChars > VaultLimits.MAX_ANALYSIS_SOURCE_CHARS) Text("材料 ${record.sourceChars} 字，仅分析前 ${VaultLimits.MAX_ANALYSIS_SOURCE_CHARS} 字。",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                     }
                 }

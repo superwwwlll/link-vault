@@ -25,9 +25,9 @@ internal class AnalysisController(
     private val verified: () -> Boolean,
     private val fetchEnabled: () -> Boolean,
     private val onClear: (String) -> Unit = {},
+    private val prefs: VaultPreferences = VaultPreferences(context),
     private val readRecord: (Context, String) -> AnalysisRecord? = AnalysisStore::read
 ) {
-    private val prefs = VaultPreferences(context)
     var auto by mutableStateOf(prefs.analysisAuto); private set
     var profile by mutableStateOf(prefs.analysisProfile); private set
     var templates by mutableStateOf(prefs.loadAnalysisTemplates()); private set

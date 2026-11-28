@@ -56,7 +56,7 @@ object Updater {
 
     fun fetchManifest(): Info = fetchManifest(MANIFEST_URL)
 
-    fun fetchManifest(url: String): Info {
+    internal fun fetchManifest(url: String): Info {
         val bytes = Net.streamGet(url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, ACCEPT_HEADER, USER_AGENT) { _, input ->
             Streams.readAtMost(input, MAX_MANIFEST)
         }
@@ -66,7 +66,7 @@ object Updater {
     fun download(target: File, expectedSha256: String, onProgress: (Long, Long) -> Unit): File =
         download(APK_URL, target, expectedSha256, onProgress)
 
-    fun download(url: String, target: File, expectedSha256: String, onProgress: (Long, Long) -> Unit): File {
+    internal fun download(url: String, target: File, expectedSha256: String, onProgress: (Long, Long) -> Unit): File {
         target.parentFile?.mkdirs()
         try {
             Net.streamGet(url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, ACCEPT_HEADER, USER_AGENT) { declared, input ->

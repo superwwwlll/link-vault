@@ -14,10 +14,13 @@ internal object TagRules {
 
     fun key(tag: String): String = tag.trim().lowercase(Locale.ROOT)
 
+    fun sanitizeSingleTag(value: String): String =
+        value.replace('\r', ' ').replace('\t', ' ').trim()
+
     fun parse(value: String): List<String> {
         val seen = LinkedHashSet<String>()
         return value.split(*SEPARATORS)
-            .map { it.trim() }
+            .map(::sanitizeSingleTag)
             .filter { it.isNotEmpty() && seen.add(key(it)) }
     }
 
@@ -33,6 +36,13 @@ internal object TagRules {
             value == value.trim() &&
             !value.any { it == '\r' || it == '\n' || it == '\t' } &&
             parse(value).singleOrNull() == value
+
+    /** 兼容旧版备份中可能含内部 `\t`/`\r` 的单标签，但拒绝空串、首尾空白、超长或含标签分隔符。 */
+    fun isValidBackupSingleTag(value: String, maxLength: Int = VaultLimits.MAX_TAGS_CHARS): Boolean {
+        if (value.isBlank() || value.length > maxLength || value != value.trim()) return false
+        val clean = sanitizeSingleTag(value)
+        return clean.isNotEmpty() && parse(clean) == listOf(clean)
+    }
 
     fun totals(tagCsvRows: Iterable<String>): List<Pair<String, Int>> {
         val names = LinkedHashMap<String, String>()

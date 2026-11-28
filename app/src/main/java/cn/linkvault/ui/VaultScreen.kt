@@ -43,7 +43,14 @@ fun VaultScreen(vm: VaultViewModel) {
     var deleteId by rememberSaveable { mutableStateOf<Long?>(null) }
     var cancelConfirm by rememberSaveable { mutableStateOf(false) }
     var noteCancelConfirm by rememberSaveable { mutableStateOf(false) }
-    var securePassword by rememberSaveable { mutableStateOf("") }
+    var pendingBackupPassword by remember { mutableStateOf<CharArray?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingBackupPassword?.fill('\u0000')
+            pendingBackupPassword = null
+        }
+    }
+    fun consumeBackupPassword(): CharArray? = pendingBackupPassword.also { pendingBackupPassword = null }
     val d = vm.draft
     val nd = vm.notes.draft
     val conversationKey = vm.analysisConversationKey
@@ -69,24 +76,47 @@ fun VaultScreen(vm: VaultViewModel) {
     val exportHtml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri -> uri?.let(vm::exportHtml) }
     val exportPortalHtml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri -> uri?.let(vm::exportPortalHtml) }
     val exportMarkdown = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri -> uri?.let(vm::exportMarkdown) }
-    val secureExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let { vm.exportEncrypted(it, securePassword.toCharArray()) } }
+    val secureExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val pwd = consumeBackupPassword()
+        if (uri != null && pwd != null) vm.exportEncrypted(uri, pwd) else pwd?.fill('\u0000')
+    }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::prepareImport) }
-    val secureImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.prepareEncryptedImport(it, securePassword.toCharArray()) } }
+    val secureImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val pwd = consumeBackupPassword()
+        if (uri != null && pwd != null) vm.prepareEncryptedImport(uri, pwd) else pwd?.fill('\u0000')
+    }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::setBackupFolder) }
 
     // 启动时静默查一次更新（受设置开关与 12 小时节流控制，失败不打扰）
     LaunchedEffect(Unit) { vm.checkUpdate(manual = false) }
 
-    fun guarded(action: () -> Unit) {
-        try { action() } catch (_: ActivityNotFoundException) { vm.fail("系统没有可用的文件选择器") }
+    fun guarded(onFailure: () -> Unit = {}, action: () -> Unit) {
+        try {
+            action()
+        } catch (_: ActivityNotFoundException) {
+            onFailure()
+            vm.fail("系统没有可用的文件选择器")
+        }
     }
     fun launchExport() = guarded { export.launch("链藏备份-${Stamp.fileNameStamp()}.json") }
     fun launchExportHtml() = guarded { exportHtml.launch("链藏书签-${Stamp.fileNameStamp()}.html") }
     fun launchExportPortalHtml() = guarded { exportPortalHtml.launch("链藏导航页-${Stamp.fileNameStamp()}.html") }
     fun launchExportMarkdown() = guarded { exportMarkdown.launch("链藏知识库-${Stamp.fileNameStamp()}.md") }
     fun launchImport() = guarded { import.launch(arrayOf("application/json", "text/html", "text/plain", "application/octet-stream")) }
-    fun launchSecureExport(password: String) { securePassword = password; guarded { secureExport.launch("链藏加密备份-${Stamp.fileNameStamp()}.lvault") } }
-    fun launchSecureImport(password: String) { securePassword = password; guarded { secureImport.launch(arrayOf("application/octet-stream", "application/*", "*/*")) } }
+    fun launchSecureExport(password: String) {
+        pendingBackupPassword?.fill('\u0000')
+        pendingBackupPassword = password.toCharArray()
+        guarded(onFailure = { consumeBackupPassword()?.fill('\u0000') }) {
+            secureExport.launch("链藏加密备份-${Stamp.fileNameStamp()}.lvault")
+        }
+    }
+    fun launchSecureImport(password: String) {
+        pendingBackupPassword?.fill('\u0000')
+        pendingBackupPassword = password.toCharArray()
+        guarded(onFailure = { consumeBackupPassword()?.fill('\u0000') }) {
+            secureImport.launch(arrayOf("application/octet-stream", "application/*", "*/*"))
+        }
+    }
     fun launchFolder() = guarded { if (vm.backupFolder.isEmpty()) folder.launch(null) else vm.clearBackupFolder() }
 
     fun openLink(item: Bookmark) {

@@ -17,6 +17,7 @@ internal object VaultLimits {
     const val MAX_TAGS_CHARS = 1_000
     const val MAX_TAGS_PER_ITEM = 500
     const val MAX_NOTE_TEXT_CHARS = 16_000
+    const val MAX_ANALYSIS_SOURCE_CHARS = 24_000
     const val MAX_SEARCH_CHARS = 500
 
     const val DAY_MS = 86_400_000L

@@ -142,22 +142,45 @@ object Net {
         userAgent: String,
         block: (declaredLength: Long, input: InputStream) -> T
     ): T {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", accept)
-            setRequestProperty("User-Agent", userAgent)
-            setRequestProperty("Connection", "close")
+        fun isAllowedStreamUrl(candidate: String, allowLoopbackHttp: Boolean): Boolean {
+            if (!Links.valid(candidate)) return false
+            if (candidate.startsWith("https://", true)) return true
+            if (!allowLoopbackHttp || !candidate.startsWith("http://", true)) return false
+            val host = Links.rawHost(candidate)
+            return host == "127.0.0.1" || host == "localhost"
         }
-        try {
-            val code = connection.responseCode
-            require(code in 200..299) { "服务器返回 HTTP $code" }
-            return connection.inputStream.use { input ->
-                block(connection.contentLengthLong, input)
+        val allowLoopback = url.startsWith("http://127.0.0.1", true) || url.startsWith("http://localhost", true)
+        require(isAllowedStreamUrl(url, allowLoopback)) { "仅允许通过 HTTPS 获取远程资源" }
+        var target = url
+        var hops = 0
+        while (true) {
+            val connection = (URL(target).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", accept)
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Connection", "close")
             }
-        } finally {
-            connection.disconnect()
+            try {
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                    require(!location.isNullOrBlank()) { "服务器返回了空的重定向地址" }
+                    require(hops++ < MAX_REDIRECTS) { "重定向次数过多，已停止" }
+                    val next = runCatching { URI(target).resolve(location) }.getOrNull()
+                        ?: error("服务器返回的重定向地址无法解析")
+                    target = next.toString()
+                    require(isAllowedStreamUrl(target, allowLoopback)) { "重定向到了不安全或无效的地址，已停止" }
+                    continue
+                }
+                require(code in 200..299) { "服务器返回 HTTP $code" }
+                return connection.inputStream.use { input ->
+                    block(connection.contentLengthLong, input)
+                }
+            } finally {
+                connection.disconnect()
+            }
         }
     }
 

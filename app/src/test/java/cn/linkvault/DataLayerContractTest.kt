@@ -114,4 +114,21 @@ class DataLayerContractTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test fun legacyTabOrCarriageReturnTagsRoundTripSafelyInBackup() {
+        val legacyRow = Bookmark(
+            url = "https://example.com/a",
+            canonical = "https://example.com/a",
+            title = "示例",
+            tags = "AI\t阅读, 设计",
+            createdAt = 1_700_000_000_000L,
+            updatedAt = 1_700_000_000_000L
+        )
+        val encoded = Backup.encode(listOf(legacyRow), emptyList())
+        val decoded = Backup.decode(encoded)
+        assertEquals("AI 阅读,设计", decoded.single().tags)
+
+        val v1JsonWithTabTag = """{"format":"${Backup.FORMAT}","version":1,"exportedAt":1700000000000,"bookmarks":[{"url":"https://example.com/b","title":"B","notes":"","tags":["Legacy\tTag"],"updatedAt":1700000000000}]}"""
+        assertEquals("Legacy Tag", Backup.decode(v1JsonWithTabTag.toByteArray(Charsets.UTF_8)).single().tags)
+    }
 }

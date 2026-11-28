@@ -139,13 +139,14 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
         onClear = { key ->
             clearConversationDraft(key)
             if (analysisConversationKey == key) closeAnalysisConversation()
-        }
+        },
+        prefs = prefs
     )
 
     val notes = NotesController(
         db = db,
         scope = viewModelScope,
-        saved = saved,
+        savedState = savedState,
         toast = ::toast,
         fail = ::fail,
         onSaved = { analysis.afterNoteSave(it) },
@@ -675,7 +676,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
         val target = to.trim()
         if (target.isEmpty()) { fail("标签名不能为空"); return }
         if (target.length > VaultLimits.MAX_TAGS_CHARS) { fail("标签名过长"); return }
-        if (parseTags(target).size != 1) { fail("标签名不能包含逗号、分号或换行"); return }
+        if (!TagRules.isValidSingleTag(target)) { fail("标签名不能包含逗号、分号、制表符或换行"); return }
         if (Links.tagKey(target) == Links.tagKey(from)) { fail("新旧标签名相同"); return }
         runner.launch(errorPrefix = "重命名失败，改动已回滚") {
             val merged = db.withTransaction {

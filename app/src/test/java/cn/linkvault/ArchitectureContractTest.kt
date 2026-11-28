@@ -26,7 +26,8 @@ class ArchitectureContractTest {
         val codeOnly: String,
         val imports: List<String>,
         val topLevelTypes: Set<String>,
-        val topLevelCallables: Set<String>
+        val topLevelCallables: Set<String>,
+        val topLevelProperties: Set<String>
     )
 
     private val layerOrder = listOf("core", "domain", "data", "state", "ui")
@@ -57,8 +58,8 @@ class ArchitectureContractTest {
                         .filter { it.startsWith("import ") }
                         .map { it.removePrefix("import ").trim() }
                         .toList()
-                    val (types, callables) = extractTopLevelDeclarations(codeOnly)
-                    SourceUnit(layer, rel, raw, codeOnly, imports, types, callables)
+                    val (types, callables, props) = extractTopLevelDeclarations(codeOnly)
+                    SourceUnit(layer, rel, raw, codeOnly, imports, types, callables, props)
                 }
                 .toList()
         }
@@ -91,7 +92,11 @@ class ArchitectureContractTest {
         val callablesByLayer = layerOrder.associateWith { layer ->
             units.filter { it.layer == layer }.flatMap { it.topLevelCallables }.toSet()
         }
+        val propsByLayer = layerOrder.associateWith { layer ->
+            units.filter { it.layer == layer }.flatMap { it.topLevelProperties }.toSet()
+        }
         val allTypes = typesByLayer.values.flatten().toSet()
+        val typeQualifier = if (allTypes.isEmpty()) "" else """\b(?:${allTypes.joinToString("|") { Regex.escape(it) }})\s*\.\s*|"""
 
         val violations = mutableListOf<String>()
         for (unit in units) {
@@ -102,6 +107,9 @@ class ArchitectureContractTest {
                 val forbiddenCallables = callablesByLayer.getValue(higher) -
                     layerOrder.take(rank + 1).flatMap { callablesByLayer.getValue(it) }.toSet() -
                     allTypes
+                val forbiddenProps = propsByLayer.getValue(higher) -
+                    layerOrder.take(rank + 1).flatMap { propsByLayer.getValue(it) }.toSet() -
+                    allTypes
 
                 for (symbol in forbiddenTypes) {
                     val pattern = Regex("""(?<![.\w])${Regex.escape(symbol)}\b""")
@@ -110,10 +118,15 @@ class ArchitectureContractTest {
                     }
                 }
                 for (callable in forbiddenCallables) {
-                    // 仅匹配非成员访问的独立函数/属性调用（排除 obj.foo 与声明头）
-                    val pattern = Regex("""(?<![.\w])${Regex.escape(callable)}\s*\(""")
+                    val pattern = Regex("""(?:$typeQualifier::\s*|(?<![.\w]))${Regex.escape(callable)}\s*\(|::\s*${Regex.escape(callable)}\b""")
                     if (pattern.containsMatchIn(unit.codeOnly)) {
-                        violations += "${unit.relativePath} (${unit.layer}) 反向调用上层 $higher 函数 `$callable(...)`"
+                        violations += "${unit.relativePath} (${unit.layer}) 反向调用上层 $higher 函数 `$callable`"
+                    }
+                }
+                for (prop in forbiddenProps) {
+                    val pattern = Regex("""(?:$typeQualifier::\s*|(?<![.\w]))${Regex.escape(prop)}\b""")
+                    if (pattern.containsMatchIn(unit.codeOnly)) {
+                        violations += "${unit.relativePath} (${unit.layer}) 反向引用上层 $higher 顶层属性 `$prop`"
                     }
                 }
             }
@@ -147,6 +160,23 @@ class ArchitectureContractTest {
                     }
                 }
             }
+            when (unit.layer) {
+                "core", "domain" -> {
+                    if (Regex("""\b(?:android|androidx|kotlinx|org\.json)\.""").containsMatchIn(unit.codeOnly)) {
+                        violations += "${unit.relativePath} (${unit.layer}) 发现全限定名跨层框架引用"
+                    }
+                }
+                "data" -> {
+                    if (Regex("""\bandroidx\.compose\.""").containsMatchIn(unit.codeOnly)) {
+                        violations += "${unit.relativePath} (data) 发现全限定名 Compose 框架引用"
+                    }
+                }
+                "state" -> {
+                    if (Regex("""\bandroidx\.compose\.(?!runtime\b)""").containsMatchIn(unit.codeOnly)) {
+                        violations += "${unit.relativePath} (state) 发现非 runtime 的全限定名 Compose UI 引用"
+                    }
+                }
+            }
         }
         assertEquals("发现跨层框架污染:\n${violations.joinToString("\n")}", emptyList<String>(), violations)
     }
@@ -158,7 +188,7 @@ class ArchitectureContractTest {
             "VaultDb", "BookmarkDao", "NoteDao", "VaultDao",
             "Migration1To2", "Migration2To3", "Migration3To4", "Migration4To5",
             "VaultPreferences", "VaultSavedState", "SavedStateHandle",
-            "Net", "Snapshots", "AnalysisStore", "AiClient", "Translate",
+            "Net", "Snapshots", "AnalysisStore", "Analysis", "AiClient", "Translate",
             "Backup", "SecureBackup", "Updater", "Capture"
         )
 
@@ -191,10 +221,22 @@ class ArchitectureContractTest {
             filesMatchingCode(Regex("""\bgetSharedPreferences\s*\("""))
         )
         assertEquals(
-            "SavedStateHandle 键值读写只能封装在 data/VaultSavedState.kt",
-            setOf("data/VaultSavedState.kt"),
-            filesMatchingCode(Regex("""\bsaved\s*(?:\[|\.\s*(?:get|set|remove|contains|keys)\b)"""))
+            "SavedStateHandle 类型引用只能出现在 VaultSavedState 与 ViewModel/NotesController 构造入口",
+            setOf("data/VaultSavedState.kt", "state/NotesController.kt", "state/VaultViewModel.kt"),
+            filesMatchingCode(Regex("""\bSavedStateHandle\b"""))
         )
+        for (unit in units.filter { it.relativePath != "data/VaultSavedState.kt" && it.codeOnly.contains("SavedStateHandle") }) {
+            val handleNames = Regex("""\b([A-Za-z_][A-Za-z0-9_]*)\s*:\s*SavedStateHandle\b""")
+                .findAll(unit.codeOnly)
+                .map { it.groupValues[1] }
+                .toSet()
+            for (name in handleNames) {
+                assertFalse(
+                    "${unit.relativePath} 严禁直接读写 SavedStateHandle 参数 `$name`（必须委托 VaultSavedState）",
+                    Regex("""\b${Regex.escape(name)}\s*(?:\[|\.)""").containsMatchIn(unit.codeOnly)
+                )
+            }
+        }
         assertEquals(
             "HttpURLConnection 只能出现在 data/Net.kt",
             setOf("data/Net.kt"),
@@ -342,29 +384,47 @@ class ArchitectureContractTest {
     /**
      * 在大括号深度为 0 处提取文件顶层类型/对象声明与顶层函数声明。
      */
-    private fun extractTopLevelDeclarations(codeOnly: String): Pair<Set<String>, Set<String>> {
-        val types = linkedSetOf<String>()
-        val callables = linkedSetOf<String>()
-        val typeRegex = Regex("""\b(?:class|object|interface|typealias)\s+([A-Za-z_][A-Za-z0-9_]*)\b""")
-        val funRegex = Regex("""\bfun\s+(?:[A-Za-z_][A-Za-z0-9_<>?.,\s]*\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(""")
-
+    private fun extractTopLevelDeclarations(codeOnly: String): Triple<Set<String>, Set<String>, Set<String>> {
+        val surface = StringBuilder(codeOnly.length)
         var braceDepth = 0
-        for (line in codeOnly.lineSequence()) {
-            if (braceDepth == 0) {
-                for (m in typeRegex.findAll(line)) {
-                    val name = m.groupValues[1]
-                    if (!line.contains("private ")) types += name
+        var parenDepth = 0
+        for (ch in codeOnly) {
+            when (ch) {
+                '{' -> {
+                    if (braceDepth == 0 && parenDepth == 0) surface.append('{') else surface.append(' ')
+                    braceDepth++
                 }
-                for (m in funRegex.findAll(line)) {
-                    val name = m.groupValues[1]
-                    if (!line.contains("private ")) callables += name
+                '}' -> {
+                    braceDepth = (braceDepth - 1).coerceAtLeast(0)
+                    if (braceDepth == 0 && parenDepth == 0) surface.append('}') else surface.append(' ')
                 }
-            }
-            for (ch in line) {
-                if (ch == '{') braceDepth++
-                else if (ch == '}') braceDepth = (braceDepth - 1).coerceAtLeast(0)
+                '(' -> {
+                    if (braceDepth == 0 && parenDepth == 0) surface.append('(') else surface.append(' ')
+                    parenDepth++
+                }
+                ')' -> {
+                    parenDepth = (parenDepth - 1).coerceAtLeast(0)
+                    if (braceDepth == 0 && parenDepth == 0) surface.append(')') else surface.append(' ')
+                }
+                '\n' -> surface.append('\n')
+                else -> surface.append(if (braceDepth == 0 && parenDepth == 0) ch else ' ')
             }
         }
-        return types to callables
+
+        val types = linkedSetOf<String>()
+        val callables = linkedSetOf<String>()
+        val props = linkedSetOf<String>()
+        val typeRegex = Regex("""\b(?:class|object|interface|typealias)\s+([A-Za-z_][A-Za-z0-9_]*)\b""")
+        val funRegex = Regex("""\bfun\s+(?:<[^>]+>\s*)?(?:[A-Za-z_][A-Za-z0-9_<>?.,\s]*\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(""")
+        val propRegex = Regex("""\b(?:const\s+)?(?:val|var)\s+(?:<[^>]+>\s*)?(?:[A-Za-z_][A-Za-z0-9_<>?.,\s]*\.)?([A-Za-z_][A-Za-z0-9_]*)\b""")
+
+        for (line in surface.toString().lineSequence()) {
+            if (!line.contains("private ")) {
+                for (m in typeRegex.findAll(line)) types += m.groupValues[1]
+                for (m in funRegex.findAll(line)) callables += m.groupValues[1]
+                for (m in propRegex.findAll(line)) props += m.groupValues[1]
+            }
+        }
+        return Triple(types, callables, props)
     }
 }

@@ -35,18 +35,27 @@ data class NoteRow(
  *
  * 会话键值统一通过 [VaultSavedState] 持久化，并发互斥统一委托 [BusyRunner]。
  */
-class NotesController(
+class NotesController internal constructor(
     private val db: VaultDb,
     private val scope: CoroutineScope,
-    saved: SavedStateHandle,
+    private val savedState: VaultSavedState,
     private val toast: (String) -> Unit,
     private val fail: (String) -> Unit,
     private val onSaved: (Note) -> Unit = {},
     private val onDeleted: (Long) -> Unit = {}
 ) {
+    constructor(
+        db: VaultDb,
+        scope: CoroutineScope,
+        saved: SavedStateHandle,
+        toast: (String) -> Unit,
+        fail: (String) -> Unit,
+        onSaved: (Note) -> Unit = {},
+        onDeleted: (Long) -> Unit = {}
+    ) : this(db, scope, VaultSavedState(saved), toast, fail, onSaved, onDeleted)
+
     private val notes = db.notes()
     private val vault = db.vault()
-    private val savedState = VaultSavedState(saved)
     private val runner = BusyRunner(scope, fail)
 
     private var raw by mutableStateOf(emptyList<Note>())
@@ -225,15 +234,17 @@ class NotesController(
     fun setupMaster(password: String, confirm: String) {
         if (busy) return
         if (hasMaster) { fail("主密码已经设置过了，要换请走「修改主密码」"); return }
-        if (!NoteCrypto.validPassword(password.toCharArray())) { fail("主密码至少需要 ${NoteCrypto.MIN_PASSWORD} 个字符"); return }
+        if (!NoteCrypto.validPassword(password)) { fail("主密码至少需要 ${NoteCrypto.MIN_PASSWORD} 个字符"); return }
         if (password != confirm) { fail("两次输入的主密码不一致"); return }
         runner.launch(errorPrefix = "设置主密码失败") {
             val salt = NoteCrypto.newSalt()
-            val row = VaultMaster(salt = NoteCrypto.encode(salt), verifier = NoteCrypto.verifierText(password.toCharArray(), salt))
+            val row = VaultMaster(salt = NoteCrypto.encode(salt), verifier = NoteCrypto.verifierText(password, salt))
             db.withTransaction { check(vault.insert(row) > 0L) { "主密码写入失败" } }
+            val nextSession = KeySession.fromPassword(password)
+            session?.lock()
             master = row
             hasMaster = true
-            session = KeySession(password.toCharArray())
+            session = nextSession
             unlocked = true
             masterSetupRequired = false
             publish()
@@ -247,15 +258,18 @@ class NotesController(
         if (current == null) {
             require(NoteCrypto.validPassword(password)) { "主密码至少需要 ${NoteCrypto.MIN_PASSWORD} 个字符" }
             val salt = NoteCrypto.newSalt()
-            val row = VaultMaster(salt = NoteCrypto.encode(salt), verifier = NoteCrypto.verifierText(password.copyOf(), salt))
+            val row = VaultMaster(salt = NoteCrypto.encode(salt), verifier = NoteCrypto.verifierText(password, salt))
             db.withTransaction { check(vault.insert(row) > 0L) { "主密码写入失败" } }
             master = row
             hasMaster = true
             return row
         }
-        val key = KeySession(password.copyOf())
-        val matched = runCatching { NoteCrypto.check(key, NoteCrypto.decode(current.verifier)) }.getOrDefault(false)
-        key.lock()
+        val key = KeySession(password)
+        val matched = try {
+            runCatching { NoteCrypto.check(key, NoteCrypto.decode(current.verifier)) }.getOrDefault(false)
+        } finally {
+            key.lock()
+        }
         require(matched) { "这个密码不是你的笔记主密码。加密备份用的就是它，忘了请走「修改主密码」" }
         return current
     }
@@ -263,19 +277,25 @@ class NotesController(
     fun unlock(password: String) {
         val current = master ?: run { masterSetupRequired = true; return }
         runner.launch(errorPrefix = "解锁失败") {
-            val key = KeySession(password.toCharArray())
-            if (!NoteCrypto.check(key, NoteCrypto.decode(current.verifier))) {
-                key.lock()
-                fail("主密码不对")
-                return@launch
+            val key = KeySession.fromPassword(password)
+            var transferred = false
+            try {
+                if (!NoteCrypto.check(key, NoteCrypto.decode(current.verifier))) {
+                    fail("主密码不对")
+                    return@launch
+                }
+                session?.lock()
+                session = key
+                transferred = true
+                unlocked = true
+                unlockRequired = false
+                publish()
+                val secret = raw.count { it.secret }
+                toast(if (secret > 0) "已解锁 $secret 条私密笔记" else "已解锁")
+                draft?.let { store(it) }
+            } finally {
+                if (!transferred) key.lock()
             }
-            session = key
-            unlocked = true
-            unlockRequired = false
-            publish()
-            val secret = raw.count { it.secret }
-            toast(if (secret > 0) "已解锁 $secret 条私密笔记" else "已解锁")
-            draft?.let { store(it) }
         }
     }
 
@@ -296,50 +316,57 @@ class NotesController(
     fun changeMaster(old: String, fresh: String, confirm: String) {
         val current = master ?: run { fail("还没有设置主密码"); return }
         if (busy) return
-        if (!NoteCrypto.validPassword(fresh.toCharArray())) { fail("新主密码至少需要 ${NoteCrypto.MIN_PASSWORD} 个字符"); return }
+        if (!NoteCrypto.validPassword(fresh)) { fail("新主密码至少需要 ${NoteCrypto.MIN_PASSWORD} 个字符"); return }
         if (fresh != confirm) { fail("两次输入的新主密码不一致"); return }
         runner.launch(errorPrefix = "修改主密码失败，改动已整体回滚") {
-            val oldKey = KeySession(old.toCharArray())
-            if (!NoteCrypto.check(oldKey, NoteCrypto.decode(current.verifier))) {
-                oldKey.lock()
-                fail("旧主密码不对，没有改动任何内容")
-                return@launch
-            }
-            val newSalt = NoteCrypto.newSalt()
-            val newKey = KeySession(fresh.toCharArray())
-            val next = VaultMaster(
-                id = current.id,
-                salt = NoteCrypto.encode(newSalt),
-                verifier = NoteCrypto.verifierText(fresh.toCharArray(), newSalt),
-                createdAt = current.createdAt
-            )
-            val (undecryptable, rewritten) = withContext(Dispatchers.Default) {
-                db.withTransaction {
-                    val bad = ArrayList<Long>()
-                    val done = ArrayList<Note>()
-                    notes.all().filter { it.secret }.forEach { note ->
-                        val text = runCatching { NoteCrypto.openText(oldKey, note.cipher) }.getOrNull()
-                        if (text == null) bad += note.id
-                        else done += note.copy(cipher = NoteCrypto.sealTextWith(newKey, newSalt, text))
-                    }
-                    if (bad.isEmpty()) {
-                        done.forEach { check(notes.update(it) == 1) { "笔记已不存在，改动整体回滚" } }
-                        check(vault.update(next) == 1) { "主密码记录已不存在，改动整体回滚" }
-                    }
-                    bad.size to done.size
+            val oldKey = KeySession.fromPassword(old)
+            var newKey: KeySession? = null
+            var transferred = false
+            try {
+                if (!NoteCrypto.check(oldKey, NoteCrypto.decode(current.verifier))) {
+                    fail("旧主密码不对，没有改动任何内容")
+                    return@launch
                 }
+                val newSalt = NoteCrypto.newSalt()
+                val freshKey = KeySession.fromPassword(fresh)
+                newKey = freshKey
+                val next = VaultMaster(
+                    id = current.id,
+                    salt = NoteCrypto.encode(newSalt),
+                    verifier = NoteCrypto.verifierText(fresh, newSalt),
+                    createdAt = current.createdAt
+                )
+                val (undecryptable, rewritten) = withContext(Dispatchers.Default) {
+                    db.withTransaction {
+                        val bad = ArrayList<Long>()
+                        val done = ArrayList<Note>()
+                        notes.all().filter { it.secret }.forEach { note ->
+                            val text = runCatching { NoteCrypto.openText(oldKey, note.cipher) }.getOrNull()
+                            if (text == null) bad += note.id
+                            else done += note.copy(cipher = NoteCrypto.sealTextWith(freshKey, newSalt, text))
+                        }
+                        if (bad.isEmpty()) {
+                            done.forEach { check(notes.update(it) == 1) { "笔记已不存在，改动整体回滚" } }
+                            check(vault.update(next) == 1) { "主密码记录已不存在，改动整体回滚" }
+                        }
+                        bad.size to done.size
+                    }
+                }
+                if (undecryptable > 0) {
+                    fail("$undecryptable 条私密笔记用旧主密码解不开（可能来自别人的备份），已放弃修改，一个字都没改")
+                    return@launch
+                }
+                session?.lock()
+                master = next
+                session = freshKey
+                transferred = true
+                unlocked = true
+                publish()
+                toast("已用新主密码重新加密 $rewritten 条私密笔记")
+            } finally {
+                oldKey.lock()
+                if (!transferred) newKey?.lock()
             }
-            if (undecryptable > 0) {
-                newKey.lock()
-                fail("$undecryptable 条私密笔记用旧主密码解不开（可能来自别人的备份），已放弃修改，一个字都没改")
-                return@launch
-            }
-            oldKey.lock()
-            master = next
-            session = newKey
-            unlocked = true
-            publish()
-            toast("已用新主密码重新加密 $rewritten 条私密笔记")
         }
     }
 }
