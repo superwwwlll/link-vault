@@ -157,13 +157,20 @@ internal fun UnderlineTabItem(
     }
 }
 
-internal val TagLabelStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
-internal val TagChipBorder = 0.7.dp
+internal val TagLabelStyle = TextStyle(
+    fontSize = 11.sp,
+    lineHeight = 15.sp,
+    fontWeight = FontWeight.Medium,
+    fontFeatureSettings = "tnum"
+)
+internal val TagChipShape = RoundedCornerShape(4.dp)
+internal val TagChipBorder = 0.6.dp
 internal val TagChipPadH = 6.dp
 internal val TagChipPadV = 2.dp
 
 /**
- * 贴合文字的细框标签（全仓唯一的标签视觉组件；可点态保持 ≥48dp 热区而不撑大边框）。
+ * 全仓唯一的统一标签视觉组件（来源标签、自定义标签、筛选与编辑态共享同一圆角、浅底与细边；
+ * 可点态保持 ≥48dp 触控热区而不撑大标签外观）。
  */
 @Composable
 internal fun TagChip(
@@ -175,22 +182,29 @@ internal fun TagChip(
     trailing: String = "",
     maxLines: Int = 1,
     description: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    contentAlignment: Alignment = Alignment.Center
 ) {
+    val containerColor = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
     val borderColor = when {
         !enabled -> MaterialTheme.colorScheme.outlineVariant
-        selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outline
+        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant
     }
     val textColor = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
         selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val frame = @Composable {
         Row(
             Modifier
-                .border(TagChipBorder, borderColor, RoundedCornerShape(3.dp))
+                .background(containerColor, TagChipShape)
+                .border(TagChipBorder, borderColor, TagChipShape)
                 .padding(horizontal = TagChipPadH, vertical = TagChipPadV),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -204,7 +218,7 @@ internal fun TagChip(
             )
             if (trailing.isNotEmpty()) {
                 Spacer(Modifier.width(4.dp))
-                Text(trailing, style = TagLabelStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                Text(trailing, style = TagLabelStyle, color = textColor, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -220,7 +234,7 @@ internal fun TagChip(
                     if (toggle) this.selected = selected
                 }
                 .clickable(enabled = enabled, onClick = onClick),
-            contentAlignment = Alignment.Center
+            contentAlignment = contentAlignment
         ) { frame() }
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.ImeAction
@@ -44,7 +45,7 @@ internal fun TagInput(vm: VaultViewModel, draft: Draft) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (selected.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        if (selected.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             selected.forEach { tag ->
                 TagChip(
                     tag,
@@ -53,6 +54,7 @@ internal fun TagInput(vm: VaultViewModel, draft: Draft) {
                     maxLines = 2,
                     description = "移除标签 $tag",
                     enabled = !vm.busy,
+                    contentAlignment = Alignment.CenterStart,
                     modifier = Modifier.widthIn(max = 280.dp)
                 )
             }
@@ -82,9 +84,9 @@ internal fun TagInput(vm: VaultViewModel, draft: Draft) {
         )
         if (common.isNotEmpty()) {
             Text("常用标签", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 (if (expanded) common else common.take(12)).forEach { tag ->
-                    TagChip(tag, onClick = { update(parseTags((vm.draft ?: draft).tags) + tag) }, enabled = !vm.busy)
+                    TagChip(tag, onClick = { update(parseTags((vm.draft ?: draft).tags) + tag) }, enabled = !vm.busy, contentAlignment = Alignment.CenterStart)
                 }
                 if (!expanded && common.size > 12) TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("更多…", style = MaterialTheme.typography.bodyMedium)

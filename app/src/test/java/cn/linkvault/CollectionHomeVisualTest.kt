@@ -118,6 +118,13 @@ class CollectionHomeVisualTest {
 
     @Test fun regularHome() {
         val vm = seed()
+        val firstCard = hasAnyAncestor(hasTestTag("collection-bookmark-${vm.visible().first().id}"))
+        val stampBounds = rule.onNode(hasText("10月3日") and firstCard, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val sourceBounds = rule.onNode(hasText("少数派") and firstCard, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val tagBounds = rule.onNode(hasText("阅读") and firstCard, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("时间应在来源标签左侧 stamp=$stampBounds source=$sourceBounds", stampBounds.right <= sourceBounds.left + 1f)
+        assertTrue("来源与自定义标签应排在同一行 source=$sourceBounds tag=$tagBounds", kotlin.math.abs(sourceBounds.center.y - tagBounds.center.y) <= 6f && sourceBounds.right <= tagBounds.left + 1f)
+        assertTrue("时间与标签应在同一水平基线 stamp=$stampBounds tag=$tagBounds", kotlin.math.abs(stampBounds.center.y - tagBounds.center.y) <= 6f)
         capture("home-v2-regular")
         assertHomeChrome(vm)
         capture("home-v2-scope-archived")

@@ -54,7 +54,6 @@ internal fun DetailPage(
 ) {
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
-    val isDark = LocalVaultDark.current
     var menu by remember { mutableStateOf(false) }
     var showCover by rememberSaveable(item.id) { mutableStateOf(false) }
     val fetching = vm.fetchingId == item.id
@@ -154,49 +153,46 @@ internal fun DetailPage(
 
                 Row(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (source.isNotEmpty()) {
-                        val (badgeBg, badgeFg) = remember(source, isDark) { sourcePalette(source, isDark) }
-                        Text(
-                            source,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = badgeFg,
-                            modifier = Modifier
-                                .background(badgeBg, RoundedCornerShape(4.dp))
-                                .border(0.6.dp, badgeFg.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
                     val stamp = buildString {
                         append(Stamp.date(item.createdAt))
                         if (item.updatedAt / 60_000L > item.createdAt / 60_000L) append(" · 更新 ").append(Stamp.date(item.updatedAt))
                     }
-                    Text(
-                        stamp,
-                        Modifier.weight(1f),
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val detailTags = parseTags(item.tags)
+                    val showDetailSource = source.isNotEmpty() && detailTags.none { Links.tagKey(it) == Links.tagKey(source) }
+                    FlowRow(
+                        Modifier.weight(1f).padding(top = if (detailTags.isEmpty()) 14.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        Text(
+                            stamp,
+                            Modifier.align(Alignment.CenterVertically),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (showDetailSource) {
+                            TagChip(source, modifier = Modifier.align(Alignment.CenterVertically))
+                        }
+                        detailTags.forEach { tag ->
+                            TagChip(
+                                tag,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                                onClick = { vm.tag(tag) },
+                                maxLines = Int.MAX_VALUE,
+                                contentAlignment = Alignment.CenterStart
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { clipboard.setText(AnnotatedString(item.url)); vm.toast("已复制原链接") },
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Glyph.Copy, "复制原链接", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
-                if (item.tags.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                        parseTags(item.tags).forEach { tag ->
-                            TagChip(tag, onClick = { vm.tag(tag) }, maxLines = Int.MAX_VALUE)
-                        }
                     }
                 }
             }

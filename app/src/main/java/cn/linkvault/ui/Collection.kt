@@ -53,7 +53,7 @@ private val scopeLabels = listOf("未归档", "未读", "已读", "归档")
 /**
  * 书架主页（方案 A 拇指效率流）：
  * - 紧凑头部：将标签筛选开关、回收站入口与更多排序收进顶栏，消除原本 4~5 层纵向堆叠；
- * - 清晰视觉层级：未读带朱砂圆点与加粗无衬线标题，已读自动降对比度弱化，站点采用同色浅底细边微标；
+ * - 清晰视觉层级：未读带朱砂圆点与加粗无衬线标题，已读自动降对比度弱化，时间居左 + 统一标签单行紧随其后；
  * - 双触点直达：点条目进离线阅读详情，点右侧 `↗` 直接打开原网页。
  */
 @Composable
@@ -497,31 +497,99 @@ internal fun collectionVisibleTagCount(widths: List<Int>, available: Int, gap: I
     return count
 }
 
+/**
+ * 单行卡片元信息：时间固定在左侧，来源与自定义标签以统一 TagChip 样式紧随其后排成一行，
+ * 超出当前行宽时自动收敛为可点的 `+N`（点击弹窗展示全部标签）。
+ */
 @Composable
-private fun CollectionCardTags(tags: List<String>, onTag: (String) -> Unit) {
+private fun CollectionMetaRow(
+    stamp: String,
+    source: String,
+    tags: List<String>,
+    modifier: Modifier = Modifier,
+    hasFollowingLine: Boolean = false,
+    onTag: (String) -> Unit
+) {
     var showAll by remember { mutableStateOf(false) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("collection-card-tags")) {
+    val stampStyle = MaterialTheme.typography.bodySmall
+    val showSource = source.isNotEmpty() && tags.none { Links.tagKey(it) == Links.tagKey(source) }
+
+    BoxWithConstraints(modifier.testTag("collection-card-tags")) {
         val padding = with(density) { (TagChipPadH * 2 + TagChipBorder * 2).roundToPx() }
         val minimum = with(density) { 48.dp.roundToPx() }
         val gap = with(density) { 4.dp.roundToPx() }
-        fun width(text: String) = measurer.measure(text, TagLabelStyle, maxLines = 1, softWrap = false).size.width + padding
-        val widths = tags.map { width(it) }
+        val stampGap = with(density) { 8.dp.roundToPx() }
+        fun chipWidth(text: String) = measurer.measure(text, TagLabelStyle, maxLines = 1, softWrap = false).size.width + padding
+
+        val stampWidth = measurer.measure(stamp, stampStyle, maxLines = 1, softWrap = false).size.width
         val available = constraints.maxWidth
-        val count = collectionVisibleTagCount(widths, available, gap) { hidden -> width("+$hidden").coerceAtLeast(minimum) }
-        val preview = if (count == 0 && tags.isNotEmpty()) 1 else count
+        val afterStamp = (available - stampWidth - stampGap).coerceAtLeast(0)
+
+        val rawSourceWidth = if (showSource) chipWidth(source) else 0
+        val maxSourceWidth = if (tags.isEmpty()) afterStamp else (afterStamp - minimum - gap).coerceAtLeast(0)
+        val sourceWidth = if (showSource) rawSourceWidth.coerceAtMost(maxSourceWidth) else 0
+        val sourceCap = if (showSource && rawSourceWidth > maxSourceWidth && maxSourceWidth > 0) maxSourceWidth else null
+        val remainingForTags = if (showSource && sourceWidth > 0) (afterStamp - sourceWidth - gap).coerceAtLeast(0) else afterStamp
+
+        val widths = tags.map { chipWidth(it) }
+        val count = collectionVisibleTagCount(widths, remainingForTags, gap) { hidden -> chipWidth("+$hidden").coerceAtLeast(minimum) }
         val hidden = tags.size - count
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            tags.take(preview).forEach { tag ->
-                val cap = if (count == 0) (available - width("+$hidden").coerceAtLeast(minimum) - gap).coerceAtLeast(1) else null
-                TagChip(tag, modifier = if (cap == null) Modifier else Modifier.widthIn(max = with(density) { cap.toDp() }))
-            }
-            if (hidden > 0) TagChip(
-                "+${tags.size - count}",
-                onClick = { showAll = true },
-                description = "查看全部 ${tags.size} 个标签"
+        val overflowWidth = if (hidden > 0) chipWidth("+$hidden").coerceAtLeast(minimum) else 0
+        val previewCap = if (count == 0 && tags.isNotEmpty()) {
+            val room = remainingForTags - overflowWidth - gap
+            if (!showSource || sourceWidth == 0) room.coerceAtLeast(1) else if (room >= minimum) room else 0
+        } else 0
+        val previewCount = when {
+            count > 0 -> count
+            previewCap > 0 -> 1
+            else -> 0
+        }
+
+        val topPad = if (hidden > 0) 0.dp else 8.dp
+        val bottomPad = when {
+            hidden > 0 -> 0.dp
+            hasFollowingLine -> 6.dp
+            else -> 12.dp
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = topPad, bottom = bottomPad),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                stamp,
+                style = stampStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
             )
+            if ((showSource && sourceWidth > 0) || tags.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showSource && sourceWidth > 0) {
+                        TagChip(
+                            source,
+                            modifier = if (sourceCap == null) Modifier else Modifier.widthIn(max = with(density) { sourceCap.toDp() })
+                        )
+                    }
+                    tags.take(previewCount).forEach { tag ->
+                        val cap = if (count == 0) previewCap else null
+                        TagChip(tag, modifier = if (cap == null) Modifier else Modifier.widthIn(max = with(density) { cap.toDp() }))
+                    }
+                    if (hidden > 0) TagChip(
+                        "+$hidden",
+                        onClick = { showAll = true },
+                        description = "查看全部 ${tags.size} 个标签",
+                        contentAlignment = Alignment.CenterStart
+                    )
+                }
+            }
         }
     }
     if (showAll) AlertDialog(
@@ -530,7 +598,7 @@ private fun CollectionCardTags(tags: List<String>, onTag: (String) -> Unit) {
         text = {
             FlowRow(
                 Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 tags.forEach { tag ->
@@ -655,7 +723,6 @@ private fun BookmarkCard(
     onTag: (String) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val isDark = LocalVaultDark.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val fontScale = LocalDensity.current.fontScale
     val showQuickOpenButton = onOpenExternal != null && !selectionMode && screenWidthDp >= 360 && fontScale < 1.6f
@@ -669,7 +736,6 @@ private fun BookmarkCard(
     val displayTitle = remember(item.url, item.title) { Links.displayTitle(item.url, item.title) }
     val source = remember(item.url, item.title) { Links.listSource(item.url, item.title) }
     val stamp = remember(item.createdAt) { Stamp.date(item.createdAt) }
-    val metaText = if (source.isEmpty()) stamp else "$source · $stamp"
     val tags = remember(item.tags) { parseTags(item.tags) }
     val aiKey = "b-${item.id}"
     LaunchedEffect(aiKey) { vm.analysis.load(aiKey) }
@@ -679,9 +745,10 @@ private fun BookmarkCard(
     val showAiLine = vm.analysis.states[aiKey] != null || vm.analysis.errors[aiKey] != null ||
         aiStatus.startsWith("AI · 标题") || (aiStatus == "AI · 已总结" && !summary.startsWith("AI 摘要"))
     val showSummary = summary.isNotBlank() && (!compact || summary.startsWith("AI 摘要"))
+    val contentStart = if (selectionMode) 46.dp else 28.dp
 
     Column(Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)) {
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .testTag("collection-bookmark-${item.id}")
@@ -692,127 +759,96 @@ private fun BookmarkCard(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onToggleSelection()
                     }
-                ),
-            verticalAlignment = Alignment.Top
+                )
         ) {
-            if (selectionMode) {
-                Icon(
-                    if (selected) Glyph.Check else Glyph.Bookmark,
-                    if (selected) "已选择" else "未选择",
-                    Modifier.padding(start = 16.dp, top = 16.dp).size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                // 未读圆点 / 置顶锚点（保持统一对齐基线，一眼区分未读与已读）
-                Box(Modifier.padding(start = 12.dp, top = 19.dp).width(10.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        item.pinned -> Icon(Glyph.Pin, "已置顶", Modifier.size(11.dp), tint = MaterialTheme.colorScheme.primary)
-                        !item.read -> Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                    }
-                }
-            }
-
-            Column(
-                Modifier
-                    .weight(1f)
-                    .padding(start = if (selectionMode) 12.dp else 6.dp, top = 12.dp, bottom = 12.dp, end = 2.dp)
-            ) {
-                Text(
-                    displayTitle,
-                    fontSize = 16.sp,
-                    lineHeight = 23.sp,
-                    fontWeight = if (item.read) FontWeight.Normal else FontWeight.SemiBold,
-                    color = if (item.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (compact) 2 else 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                if (item.notes.isNotBlank()) {
-                    Text(
-                        item.notes,
-                        Modifier.padding(top = 4.dp),
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (compact) 1 else 2,
-                        overflow = TextOverflow.Ellipsis
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                if (selectionMode) {
+                    Icon(
+                        if (selected) Glyph.Check else Glyph.Bookmark,
+                        if (selected) "已选择" else "未选择",
+                        Modifier.padding(start = 16.dp, top = 16.dp).size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
                     )
-                } else if (showSummary) {
-                    Text(
-                        summary,
-                        Modifier.padding(top = 4.dp),
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (compact) 1 else 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    Modifier.padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (source.isNotEmpty()) {
-                        val (badgeBg, badgeFg) = remember(source, isDark) { sourcePalette(source, isDark) }
-                        Text(
-                            source,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = badgeFg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .background(badgeBg, RoundedCornerShape(4.dp))
-                                .border(0.6.dp, badgeFg.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-                    Text(
-                        if (source.isEmpty()) metaText else "· $stamp",
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    // 保留完整 "X · 日期" 语义供无障碍与测试匹配
-                    if (source.isNotEmpty()) {
-                        Text(metaText, fontSize = 0.sp, lineHeight = 0.sp, maxLines = 1, modifier = Modifier.size(0.dp))
-                    }
-                }
-
-                if (tags.isNotEmpty()) {
-                    Box(Modifier.padding(top = 6.dp)) {
-                        CollectionCardTags(tags) { if (selectionMode) onToggleSelection() else onTag(it) }
-                    }
-                }
-
-                if (showAiLine) {
-                    Text(
-                        aiStatus,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (vm.analysis.errors[aiKey] != null && vm.analysis.states[aiKey] == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 6.dp).testTag("collection-ai-status-${item.id}")
-                    )
-                }
-            }
-
-            if (!selectionMode) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (showQuickOpenButton) {
-                        IconButton(onClick = onOpenExternal!!, modifier = Modifier.size(48.dp)) {
-                            Icon(Glyph.External, "直接打开原文", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    // 未读圆点 / 置顶锚点（保持统一对齐基线，一眼区分未读与已读）
+                    Box(Modifier.padding(start = 12.dp, top = 19.dp).width(10.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            item.pinned -> Icon(Glyph.Pin, "已置顶", Modifier.size(11.dp), tint = MaterialTheme.colorScheme.primary)
+                            !item.read -> Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                         }
                     }
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp).testTag("collection-item-menu-${item.id}")) {
-                        Icon(Glyph.More, "收藏操作", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(start = if (selectionMode) 12.dp else 6.dp, top = 12.dp, end = 2.dp)
+                ) {
+                    Text(
+                        displayTitle,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = if (item.read) FontWeight.Normal else FontWeight.SemiBold,
+                        color = if (item.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (compact) 2 else 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (item.notes.isNotBlank()) {
+                        Text(
+                            item.notes,
+                            Modifier.padding(top = 4.dp),
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (compact) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (showSummary) {
+                        Text(
+                            summary,
+                            Modifier.padding(top = 4.dp),
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (compact) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
+
+                if (!selectionMode) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showQuickOpenButton) {
+                            IconButton(onClick = onOpenExternal!!, modifier = Modifier.size(48.dp)) {
+                                Icon(Glyph.External, "直接打开原文", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp).testTag("collection-item-menu-${item.id}")) {
+                            Icon(Glyph.More, "收藏操作", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            CollectionMetaRow(
+                stamp = stamp,
+                source = source,
+                tags = tags,
+                hasFollowingLine = showAiLine,
+                modifier = Modifier.fillMaxWidth().padding(start = contentStart, end = 16.dp),
+                onTag = { if (selectionMode) onToggleSelection() else onTag(it) }
+            )
+
+            if (showAiLine) {
+                Text(
+                    aiStatus,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (vm.analysis.errors[aiKey] != null && vm.analysis.states[aiKey] == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = contentStart, end = 16.dp, bottom = 12.dp).testTag("collection-ai-status-${item.id}")
+                )
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
