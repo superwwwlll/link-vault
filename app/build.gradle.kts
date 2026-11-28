@@ -48,7 +48,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperty("vault.screenshots", providers.gradleProperty("vaultScreenshots")
-                .getOrElse("${rootProject.projectDir}/deliverables/screenshots"))
+                .getOrElse("${layout.buildDirectory.get().asFile}/reports/screenshots"))
         }
     }
     lint { abortOnError = true }
