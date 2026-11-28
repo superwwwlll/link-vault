@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class TranslateTest {
     private val realTransport = Translate.transport
-    private val config = Translate.Config(Translate.DEFAULT_ENDPOINT, "sk-test-key", "gpt-4o-mini")
+    private val config = AiConfig(Translate.DEFAULT_ENDPOINT, "sk-test-key", "gpt-4o-mini")
 
     private fun response(text: String) = JSONObject().put(
         "choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text)))
@@ -108,10 +108,10 @@ class TranslateTest {
         Translate.transport = { _, _, _ -> calls++; response("译文") }
         try {
             listOf(
-                Translate.Config("", "sk-x", "m"),
-                Translate.Config("http://api.example.com/v1/chat/completions", "sk-x", "m"),
-                Translate.Config(Translate.DEFAULT_ENDPOINT, "", "m"),
-                Translate.Config(Translate.DEFAULT_ENDPOINT, "  ", "m")
+                AiConfig("", "sk-x", "m"),
+                AiConfig("http://api.example.com/v1/chat/completions", "sk-x", "m"),
+                AiConfig(Translate.DEFAULT_ENDPOINT, "", "m"),
+                AiConfig(Translate.DEFAULT_ENDPOINT, "  ", "m")
             ).forEach {
                 val e = assertFails { runBlocking { Translate.translate(it, "正文") } }
                 assertTrue(e.message!!.isNotEmpty())

@@ -33,14 +33,6 @@ data class NoteRow(
     val summary: String get() = if (locked || unreadable) "" else text.substringAfter('\n', "").trim()
 }
 
-data class NoteDraft(val id: Long = 0, val text: String = "", val secret: Boolean = false)
-
-/**
- * 笔记区的全部状态与操作，刻意独立于 [VaultViewModel]（那边已接近 1,200 行）。
- *
- * 界面只认两个"读不出"：[NoteRow.locked]（没解锁）和 [NoteRow.unreadable]（解锁了也不属于这个主密码）。
- * 两者都必须显示出来，绝不能悄悄少一条 —— 用户把"搜不到"当成"没有"是最坏的失效方式。
- */
 class NotesController(
     private val db: VaultDb,
     private val scope: CoroutineScope,

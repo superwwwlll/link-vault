@@ -27,8 +27,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-data class Draft(val id: Long = 0, val url: String = "", val title: String = "", val notes: String = "", val tags: String = "")
-
 internal data class DeletionUndo(val ids: Set<Long>, val deletedAt: Long, val token: String = java.util.UUID.randomUUID().toString())
 internal data class ConversationDraft(val question: String = "", val pendingQuestion: String? = null, val baselineSize: Int = 0)
 
@@ -64,7 +62,7 @@ class VaultViewModel(private val app: Application, private val saved: SavedState
 
     /** 笔记区（含主密码会话）。独立成类，见 [NotesController]。 */
     internal val analysis = AnalysisController(app, db, viewModelScope,
-        { Translate.Config(aiEndpoint, aiKey, aiModel) }, { aiVerified }, { fetchEnabled },
+        { AiConfig(aiEndpoint, aiKey, aiModel) }, { aiVerified }, { fetchEnabled },
         onClear = { key -> clearConversationDraft(key); if (analysisConversationKey == key) closeAnalysisConversation() })
     val notes = NotesController(db, viewModelScope, saved, ::toast, ::fail,
         { analysis.afterNoteSave(it) }, { analysis.clear("n-$it") })
@@ -286,7 +284,7 @@ class VaultViewModel(private val app: Application, private val saved: SavedState
     private var aiVerifiedHash by mutableStateOf(settings.getString("aiVerifiedHash", "").orEmpty())
     var aiTesting by mutableStateOf(false); private set
     var aiTestResult by mutableStateOf(""); private set
-    val aiVerified: Boolean get() = aiVerifiedHash.isNotEmpty() && aiVerifiedHash == AiProviders.fingerprint(Translate.Config(aiEndpoint, aiKey, aiModel))
+    val aiVerified: Boolean get() = aiVerifiedHash.isNotEmpty() && aiVerifiedHash == AiProviders.fingerprint(AiConfig(aiEndpoint, aiKey, aiModel))
     internal var aiProvider by mutableStateOf(settings.getString("aiProvider", AiProviders.detect(aiEndpoint).id).orEmpty()); private set
     internal fun selectAiProvider(provider: AiProvider) {
         if (aiProvider != provider.id) clearAiKey()
@@ -296,12 +294,12 @@ class VaultViewModel(private val app: Application, private val saved: SavedState
     }
     fun testAiConnection() {
         if (aiTesting) return
-        val connection = Translate.Config(aiEndpoint, aiKey, aiModel)
+        val connection = AiConfig(aiEndpoint, aiKey, aiModel)
         aiTesting = true; aiTestResult = "正在测试…"
         viewModelScope.launch {
             try {
                 Analysis.answer(connection, "请简短回答。", "连接测试，请只回答 OK。", null, null)
-                if (connection == Translate.Config(aiEndpoint, aiKey, aiModel)) {
+                if (connection == AiConfig(aiEndpoint, aiKey, aiModel)) {
                     aiVerifiedHash = AiProviders.fingerprint(connection)
                     settings.edit().putString("aiVerifiedHash", aiVerifiedHash).apply()
                     aiTestResult = "连接验证通过"
@@ -315,7 +313,7 @@ class VaultViewModel(private val app: Application, private val saved: SavedState
         }
     }
 
-    val canTranslate: Boolean get() = aiEnabled && Translate.Config(aiEndpoint, aiKey, aiModel).ready
+    val canTranslate: Boolean get() = aiEnabled && AiConfig(aiEndpoint, aiKey, aiModel).ready
 
     fun aiEnabled(value: Boolean) { aiEnabled = value; settings.edit().putBoolean("aiOn", value).apply() }
     fun aiEndpoint(value: String) { aiEndpoint = value.trim(); settings.edit().putString("aiEndpoint", aiEndpoint).apply() }
@@ -329,7 +327,7 @@ class VaultViewModel(private val app: Application, private val saved: SavedState
         val source = currentSnapshot
         if (source.isNullOrBlank()) { fail("这条还没有正文快照，先提取正文再翻译"); return }
         if (!aiEnabled) { fail("先在「设置 → AI 翻译」打开开关"); return }
-        val config = Translate.Config(aiEndpoint, aiKey, aiModel)
+        val config = AiConfig(aiEndpoint, aiKey, aiModel)
         if (!config.ready) { fail("接口地址必须是 https，并且要填密钥"); return }
         translating = true
         translateStep = 0 to 0
@@ -340,7 +338,7 @@ class VaultViewModel(private val app: Application, private val saved: SavedState
                 withContext(Dispatchers.IO) { Snapshots.saveTranslation(app, item.id, text) }
                 toast("已译成简体中文 · ${text.length} 字")
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { fail("翻译失败：${e.localizedMessage ?: "未知错误"}") }
+            catch (e: Exception) { fail("翻译失败：${Secrets.redact(e.localizedMessage, config.apiKey, "未知错误")}") }
             finally { translating = false }
         }
     }

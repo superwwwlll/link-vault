@@ -27,7 +27,7 @@ class AnalysisTest {
     private lateinit var db: VaultDb
     private lateinit var scope: CoroutineScope
     private lateinit var ai: AnalysisController
-    private val config = Translate.Config(AiProviders.default.endpoint, "fake-test-key", AiProviders.default.model)
+    private val config = AiConfig(AiProviders.default.endpoint, "fake-test-key", AiProviders.default.model)
     private val realTransport = Analysis.transport
     private var verified = true
     private val calls = java.util.concurrent.atomic.AtomicInteger()

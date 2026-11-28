@@ -8,18 +8,15 @@ import android.content.Intent
 data class Shared(val text: String, val title: String = "", val html: String = "")
 
 /**
- * 采集入口。
+ * 系统分享与剪贴板采集的唯一入口。
  *
- * 关键点：操作系统分享链接时往往**已经**把页面标题一起递过来了（EXTRA_SUBJECT / EXTRA_TITLE /
- * EXTRA_HTML_TEXT），复制超链接时剪贴板里也常常带一份 HTML。这些都不用联网就能拿到标题，
- * 以前只读了 EXTRA_TEXT，等于把系统送上门的信息丢掉了。
+ * 离线提取 EXTRA_SUBJECT / EXTRA_TITLE / EXTRA_HTML_TEXT 与剪贴板 HTML，无需联网即可补齐标题。
  */
 object Capture {
-    /** API 32 才引入常量，直接取字符串值即可在所有版本上读取。 */
     private const val EXTRA_TITLE = "android.intent.extra.TITLE"
     private const val EXTRA_HTML_TEXT = "android.intent.extra.HTML_TEXT"
-    private const val MAX_TEXT = 16000
-    private const val MAX_HTML = 100_000
+    private const val MAX_TEXT = VaultLimits.MAX_URL_CHARS
+    private const val MAX_HTML = VaultLimits.MAX_HTML_CHARS
 
     fun fromShare(intent: Intent?): Shared? {
         if (intent == null) return null
@@ -49,11 +46,9 @@ object Capture {
         return Shared(text, title, html)
     }
 
-    /** 分享方可能塞了类型不对的值，取值一律容错。 */
     private fun charSequence(intent: Intent, name: String): CharSequence? =
         runCatching { intent.getCharSequenceExtra(name) }.getOrNull()
 
-    @Suppress("UNCHECKED_CAST")
     private fun textList(intent: Intent): List<String>? = runCatching {
         val raw = intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT) ?: return@runCatching null
         raw.map { it.toString().take(MAX_TEXT) }
@@ -75,5 +70,14 @@ object Capture {
             "",
             html.toString().take(MAX_HTML)
         )
+    }
+
+    /** 前台回到首页时单次嗅探剪贴板首项纯文本；无内容或读取受阻时返回 null。 */
+    fun primaryClipPlainText(context: Context): String? {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+        if (!manager.hasPrimaryClip()) return null
+        val clip = runCatching { manager.primaryClip }.getOrNull() ?: return null
+        if (clip.itemCount == 0) return null
+        return clip.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
     }
 }

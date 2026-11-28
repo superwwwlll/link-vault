@@ -16,24 +16,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
 internal class AnalysisController(
     private val context: Context,
     private val db: VaultDb,
     private val scope: CoroutineScope,
-    private val config: () -> Translate.Config,
+    private val config: () -> AiConfig,
     private val verified: () -> Boolean,
     private val fetchEnabled: () -> Boolean,
     private val onClear: (String) -> Unit = {},
     private val readRecord: (Context, String) -> AnalysisRecord? = AnalysisStore::read
 ) {
-    private val prefs = context.getSharedPreferences("settings", 0)
-    var auto by mutableStateOf(prefs.getBoolean("analysisAuto", false)); private set
-    var profile by mutableStateOf(prefs.getString("analysisProfile", "").orEmpty()); private set
-    var templates by mutableStateOf(loadTemplates()); private set
-    var selected by mutableStateOf(prefs.getString("analysisTemplate", "quick").orEmpty()); private set
+    private val prefs = VaultPreferences(context)
+    var auto by mutableStateOf(prefs.analysisAuto); private set
+    var profile by mutableStateOf(prefs.analysisProfile); private set
+    var templates by mutableStateOf(prefs.loadAnalysisTemplates()); private set
+    var selected by mutableStateOf(prefs.analysisTemplateId); private set
     val active: AnalysisTemplate get() = templates.firstOrNull { it.id == selected } ?: templates.first()
     val records = mutableStateMapOf<String, AnalysisRecord>()
     val states = mutableStateMapOf<String, String>()
@@ -46,31 +44,22 @@ internal class AnalysisController(
     private val queue = Semaphore(1)
 
     fun auto(value: Boolean) {
-        auto = value; prefs.edit().putBoolean("analysisAuto", value).apply()
+        auto = value; prefs.analysisAuto = value
         if (!value) automatic.toList().forEach { cancel(it) }
     }
-    fun profile(value: String) { profile = value.take(4_000); prefs.edit().putString("analysisProfile", profile).apply() }
-    fun select(id: String) { selected = id; prefs.edit().putString("analysisTemplate", id).apply() }
+    fun profile(value: String) { profile = value.take(4_000); prefs.analysisProfile = profile }
+    fun select(id: String) { selected = id; prefs.analysisTemplateId = id }
     fun updateTemplate(name: String, prompt: String) {
         templates = templates.map { if (it.id == active.id) it.copy(name = name.take(40), prompt = prompt.take(6_000)) else it }
-        saveTemplates()
+        prefs.saveAnalysisTemplates(templates)
     }
     fun addTemplate() {
         val next = AnalysisTemplate(UUID.randomUUID().toString(), "自定义框架", Analysis.defaults.first().prompt)
-        templates = templates + next; saveTemplates(); select(next.id)
+        templates = templates + next; prefs.saveAnalysisTemplates(templates); select(next.id)
     }
     fun removeTemplate() {
         if (templates.size <= 1) return
-        templates = templates.filterNot { it.id == active.id }; saveTemplates(); select(templates.first().id)
-    }
-    private fun loadTemplates(): List<AnalysisTemplate> = runCatching {
-        val array = JSONArray(prefs.getString("analysisTemplates", "[]"))
-        (0 until array.length()).map { array.getJSONObject(it).let { j -> AnalysisTemplate(j.getString("id"), j.getString("name"), j.getString("prompt")) } }
-    }.getOrDefault(emptyList()).ifEmpty { Analysis.defaults }
-    private fun saveTemplates() {
-        prefs.edit().putString("analysisTemplates", JSONArray().apply {
-            templates.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("prompt", it.prompt)) }
-        }.toString()).apply()
+        templates = templates.filterNot { it.id == active.id }; prefs.saveAnalysisTemplates(templates); select(templates.first().id)
     }
 
     fun load(key: String) {
@@ -160,7 +149,7 @@ internal class AnalysisController(
                     val updated = db.withTransaction {
                         val current = db.bookmarks().byId(id)?.takeIf { it.deletedAt == 0L } ?: error("收藏已删除")
                         require(Analysis.hash(bookmarkSource(current, body)) == record.hash) { "收藏内容已变化，请重新分析后再应用建议" }
-                        val tags = (parseTags(current.tags) + record.suggestedTags).distinctBy(Links::tagKey).joinToString(",")
+                        val tags = TagRules.mergeCsv(current.tags, record.suggestedTags)
                         check(db.bookmarks().setTitle(id, record.suggestedTitle) == 1 && db.bookmarks().setTags(id, tags) == 1) { "收藏已不存在" }
                         current.copy(title = record.suggestedTitle, tags = tags)
                     }
@@ -219,8 +208,7 @@ internal class AnalysisController(
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (versions[key] == version) errors[key] = (e.localizedMessage ?: "AI 分析失败，请重试")
-                    .replace(connection.apiKey.takeIf { it.isNotBlank() } ?: "\u0000", "[密钥]")
+                if (versions[key] == version) errors[key] = Secrets.redact(e.localizedMessage, connection.apiKey, "AI 分析失败，请重试")
             }
             finally {
                 if (versions[key] == version) {

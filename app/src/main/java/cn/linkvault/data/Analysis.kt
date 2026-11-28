@@ -46,7 +46,6 @@ internal object Analysis {
 
     fun hash(text: String): String = Hashes.sha256Hex(text)
 
-    /** 只带最近的完整问答对，避免半截历史或无限增长的请求费用。 */
     fun history(messages: List<AnalysisMessage>): List<AnalysisMessage> {
         val pairs = messages.drop(1).chunked(2).filter { it.size == 2 && it[0].role == "user" && it[1].role == "assistant" }
         var remaining = HISTORY_CHARS
@@ -60,7 +59,7 @@ internal object Analysis {
         return kept.flatten()
     }
 
-    fun request(config: Translate.Config, system: String, source: String, record: AnalysisRecord?, question: String?): String {
+    fun request(config: AiConfig, system: String, source: String, record: AnalysisRecord?, question: String?): String {
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
         val clipped = source.take(MAX_SOURCE)
         messages.put(JSONObject().put("role", "user").put("content",
@@ -76,15 +75,8 @@ internal object Analysis {
 
     @Volatile var transport: (String, String, String) -> String = { endpoint, key, body -> Net.post(endpoint, key, body) }
 
-    fun reply(raw: String): String {
-        val root = runCatching { JSONObject(raw) }.getOrElse { error("AI 返回的不是 JSON，请检查接口地址") }
-        root.optJSONObject("error")?.let { error("AI 服务报错：${it.optString("message").take(200)}") }
-        val choice = root.optJSONArray("choices")?.optJSONObject(0) ?: error("AI 返回为空或不兼容 OpenAI 格式")
-        require(choice.optString("finish_reason") != "length") { "AI 输出达到上限，请缩短提示词后重试" }
-        val text = choice.optJSONObject("message")?.optString("content").orEmpty().trim()
-        require(text.isNotEmpty()) { "AI 没有返回内容" }
-        return text
-    }
+    fun reply(raw: String): String =
+        AiClient.parseChatReply(raw, serviceLabel = "AI 服务", rejectLengthFinish = true)
 
     fun suggestions(text: String): AnalysisSuggestions {
         val cleaned = text.trim().replace(Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE), "").removeSuffix("```").trim()
@@ -104,7 +96,7 @@ internal object Analysis {
         return AnalysisSuggestions(summary, title, tags)
     }
 
-    suspend fun answer(config: Translate.Config, system: String, source: String, record: AnalysisRecord?, question: String?): String {
+    suspend fun answer(config: AiConfig, system: String, source: String, record: AnalysisRecord?, question: String?): String {
         require(config.ready && config.model.isNotBlank()) { "请先在设置里填好 AI 的 https 接口、模型和密钥" }
         require(source.isNotBlank()) { "没有可分析的正文" }
         val raw = withContext(Dispatchers.IO) { transport(config.endpoint, config.apiKey, request(config, system, source, record, question)) }
@@ -115,16 +107,22 @@ internal object Analysis {
 
 /** 与快照一样存本机，不进入现有备份。原子写入防止中断把旧对话毁掉。 */
 internal object AnalysisStore {
+    private val keyPattern = Regex("[bn]-[1-9][0-9]*")
+
+    fun validKey(key: String): Boolean = keyPattern.matches(key) && key.substringAfter('-').toLongOrNull() != null
+
     private fun file(context: Context, key: String): AtomicFile {
-        require(Regex("[bn]-[1-9][0-9]*").matches(key))
+        require(validKey(key))
         return AtomicFile(File(File(context.filesDir, "analysis").apply { mkdirs() }, "$key.json"))
     }
+
     fun encode(record: AnalysisRecord): String = JSONObject().apply {
         put("hash", record.hash); put("system", record.system); put("template", record.template)
         put("sourceChars", record.sourceChars); put("updatedAt", record.updatedAt)
         put("suggestedTitle", record.suggestedTitle); put("suggestedTags", JSONArray(record.suggestedTags))
         put("messages", JSONArray().apply { record.messages.forEach { put(JSONObject().put("role", it.role).put("text", it.text)) } })
     }.toString()
+
     fun decode(raw: String): AnalysisRecord {
         val json = JSONObject(raw)
         val array = json.getJSONArray("messages")
@@ -132,19 +130,35 @@ internal object AnalysisStore {
         require(messages.isNotEmpty() && messages.first().role == "assistant")
         require(messages.all { it.role in listOf("user", "assistant") })
         val tags = json.optJSONArray("suggestedTags")
-        return AnalysisRecord(json.getString("hash"), json.getString("system"), json.getString("template"), json.getInt("sourceChars"), messages, json.getLong("updatedAt"),
-            json.optString("suggestedTitle"), if (tags == null) emptyList() else (0 until tags.length()).map { tags.getString(it) })
+        return AnalysisRecord(
+            json.getString("hash"),
+            json.getString("system"),
+            json.getString("template"),
+            json.getInt("sourceChars"),
+            messages,
+            json.getLong("updatedAt"),
+            json.optString("suggestedTitle"),
+            if (tags == null) emptyList() else (0 until tags.length()).map { tags.getString(it) }
+        )
     }
+
     @Synchronized fun read(context: Context, key: String): AnalysisRecord? {
         val file = file(context, key)
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return null
         return decode(file.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() })
     }
+
     @Synchronized fun save(context: Context, key: String, record: AnalysisRecord) {
         val file = file(context, key)
         val stream = file.startWrite()
-        try { stream.write(encode(record).toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
-        catch (e: Exception) { file.failWrite(stream); throw e }
+        try {
+            stream.write(encode(record).toByteArray(Charsets.UTF_8))
+            file.finishWrite(stream)
+        } catch (e: Exception) {
+            file.failWrite(stream)
+            throw e
+        }
     }
+
     @Synchronized fun delete(context: Context, key: String) { file(context, key).delete() }
 }

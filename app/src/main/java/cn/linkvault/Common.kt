@@ -33,6 +33,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -390,3 +392,14 @@ internal fun Banner(text: String, tone: BannerTone, modifier: Modifier = Modifie
 }
 
 internal enum class BannerTone { Info, Warn }
+
+/** 异步取一张图，取到之前返回 null（不画闪烁占位灰块）。 */
+@Composable
+internal fun rememberLoadedImage(url: String, enabled: Boolean = true): ImageBitmap? {
+    if (url.isBlank()) return null
+    var bitmap by remember(url) { mutableStateOf(Images.cached(url)?.asImageBitmap()) }
+    LaunchedEffect(url, enabled) {
+        if (enabled && bitmap == null) Images.load(url)?.let { bitmap = it.asImageBitmap() }
+    }
+    return bitmap
+}
