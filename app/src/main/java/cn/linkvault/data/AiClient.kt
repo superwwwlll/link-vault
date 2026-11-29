@@ -77,4 +77,19 @@ internal object AiClient {
         require(content.isNotEmpty()) { "${serviceLabel}没有返回有效内容" }
         return content
     }
+
+    /** 解析单帧 OpenAI SSE `data:` JSON，返回本帧增量文本或 null（角色帧/空帧）。 */
+    fun parseStreamDelta(payload: String, serviceLabel: String = "AI 服务"): String? {
+        val root = runCatching { JSONObject(payload) }.getOrNull() ?: return null
+        root.optJSONObject("error")?.let {
+            val message = it.optString("message").trim().ifBlank { "未知错误" }
+            error("${serviceLabel}报错：${message.take(200)}")
+        }
+        val choice = root.optJSONArray("choices")?.optJSONObject(0) ?: return null
+        if (choice.optString("finish_reason") == "length") {
+            error("AI 输出达到上限，请缩短提示词后重试")
+        }
+        val delta = choice.optJSONObject("delta")?.optString("content").orEmpty()
+        return delta.ifEmpty { null }
+    }
 }

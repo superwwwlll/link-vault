@@ -1,9 +1,15 @@
 package cn.linkvault
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,8 +21,9 @@ import org.json.JSONObject
 internal object Translate {
     const val DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions"
     const val DEFAULT_MODEL = "gpt-4o-mini"
-    const val CHUNK_CHARS = 1_200
+    const val CHUNK_CHARS = 2_400
     const val MAX_CHARS = 24_000
+    private const val MAX_CONCURRENCY = 2
 
     val SYSTEM = "把用户给出的 Markdown 翻译成简体中文。保留原有结构：标题层级、列表、引用、表格、代码块" +
         "与 ![图片](链接) 的写法，代码块内的内容、链接地址和专有名词原样保留。只输出译文，不要解释。"
@@ -69,17 +76,24 @@ internal object Translate {
         val body = source.take(MAX_CHARS)
         val parts = chunks(body)
         require(parts.isNotEmpty()) { "没有可翻译的正文" }
-        val out = StringBuilder()
-        parts.forEachIndexed { index, chunk ->
-            currentCoroutineContext().ensureActive()
-            val raw = withContext(Dispatchers.IO) {
-                transport(config.endpoint, config.apiKey, request(config, chunk))
-            }
-            currentCoroutineContext().ensureActive()
-            if (index > 0) out.append("\n\n")
-            out.append(reply(raw))
-            onProgress(index + 1, parts.size)
+        val gate = Semaphore(MAX_CONCURRENCY)
+        val progressLock = Mutex()
+        var done = 0
+        val translated = coroutineScope {
+            parts.map { chunk ->
+                async(Dispatchers.IO) {
+                    gate.withPermit {
+                        currentCoroutineContext().ensureActive()
+                        val raw = transport(config.endpoint, config.apiKey, request(config, chunk))
+                        currentCoroutineContext().ensureActive()
+                        val text = reply(raw)
+                        progressLock.withLock { onProgress(++done, parts.size) }
+                        text
+                    }
+                }
+            }.awaitAll()
         }
+        val out = StringBuilder(translated.joinToString("\n\n"))
         if (source.length > MAX_CHARS) {
             out.append("\n\n").append("（原文 ${source.length} 字，只翻译了前 $MAX_CHARS 字）")
         }

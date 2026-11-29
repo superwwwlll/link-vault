@@ -122,7 +122,13 @@ internal fun AnalysisPanel(vm: VaultViewModel, key: String) {
     LaunchedEffect(key) { ai.load(key) }
     val record = ai.records[key]
     val state = ai.states[key]
+    val liveStream = ai.streaming[key]
     val error = ai.errors[key]
+    val bookmarkId = if (key.startsWith("b-")) key.substringAfter('-').toLongOrNull() else null
+    val currentBookmark = bookmarkId?.let { id -> vm.items.firstOrNull { it.id == id } }
+    val currentTagKeys = remember(currentBookmark?.tags) {
+        parseTags(currentBookmark?.tags.orEmpty()).map(Links::tagKey).toSet()
+    }
     var confirmReplace by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmApply by remember { mutableStateOf(false) }
@@ -137,35 +143,68 @@ internal fun AnalysisPanel(vm: VaultViewModel, key: String) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel("AI 总结与对话", trailing = record?.template ?: ai.active.name)
-        if (record != null) {
+        if (!liveStream.isNullOrBlank() && state != null) {
+            SelectionContainer { SnapshotMarkdownViewer(liveStream, expanded = true, showImages = false) }
+        } else if (record != null) {
             if (record.sourceChars > VaultLimits.MAX_ANALYSIS_SOURCE_CHARS) Text("材料 ${record.sourceChars} 字，仅分析前 ${VaultLimits.MAX_ANALYSIS_SOURCE_CHARS} 字。", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
             SelectionContainer { SnapshotMarkdownViewer(record.messages.first().text, expanded = true, showImages = false) }
-            if (key.startsWith("b-") && record.suggestedTitle.isNotEmpty()) {
+            if (key.startsWith("b-") && (record.suggestedTitle.isNotEmpty() || record.suggestedTags.isNotEmpty())) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("标题与标签建议", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text("标题与标签建议（点单个标签可直接追加）", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    if (record.suggestedTitle.isNotEmpty()) {
                         SelectionContainer { Text(record.suggestedTitle, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { record.suggestedTags.forEach { TagChip(it) } }
-                        TextButton(onClick = { confirmApply = true }, enabled = state == null) { Text("应用标题与标签") }
+                    }
+                    if (record.suggestedTags.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                            record.suggestedTags.forEach { tag ->
+                                val added = Links.tagKey(tag) in currentTagKeys
+                                TagChip(
+                                    text = tag,
+                                    selected = added,
+                                    trailing = if (added) "✓" else "+",
+                                    enabled = state == null && !added,
+                                    description = if (added) "已添加标签 $tag" else "添加建议标签 $tag",
+                                    contentAlignment = androidx.compose.ui.Alignment.CenterStart,
+                                    onClick = { ai.applySuggestedTag(key, tag) }
+                                )
+                            }
+                        }
+                    }
+                    if (record.suggestedTitle.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { confirmApply = true }, enabled = state == null, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text("应用标题与标签")
+                            }
+                            if (record.suggestedTags.isNotEmpty()) {
+                                TextButton(onClick = { ai.applySuggestedTitle(key) }, enabled = state == null, modifier = Modifier.heightIn(min = 48.dp)) {
+                                    Text("仅替换标题")
+                                }
+                            }
+                        }
+                    }
                 }
             }
             TextButton(onClick = { vm.openAnalysisConversation(key) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("继续对话", fontSize = 17.sp)
-                if (record.messages.size > 1) Text(" · ${(record.messages.size - 1) / 2}轮", fontSize = 17.sp)
+                Text("继续对话", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                if (record.messages.size > 1) Text(" · ${(record.messages.size - 1) / 2}轮", fontSize = 15.sp)
             }
         }
         if (state != null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Row { Text(state, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium); TextButton(onClick = { ai.cancel(key) }) { Text("取消") } }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(state, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                TextButton(onClick = { ai.cancel(key) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
+            }
         }
         if (error != null) Text(error, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
         if (!vm.aiVerified) TextButton(onClick = { vm.openSettings("AI 接口") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("去设置") }
-        Column {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { if (record == null) ai.run(key) else confirmReplace = true }, enabled = state == null && vm.aiVerified, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (record == null) "分析这篇内容" else "按当前模板重新分析", fontSize = 17.sp)
+                Text(if (record == null) "分析这篇内容" else "重新分析", fontSize = 14.sp)
             }
             if (record != null) {
-                TextButton(onClick = { clipboard.setText(AnnotatedString(record.messages.joinToString("\n\n") { if (it.role == "user") "我：${it.text}" else it.text })); vm.toast("已复制总结与对话") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("复制", fontSize = 17.sp) }
-                TextButton(onClick = { confirmClear = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("清除 AI 记录", fontSize = 17.sp) }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(record.messages.joinToString("\n\n") { if (it.role == "user") "我：${it.text}" else it.text })); vm.toast("已复制总结与对话") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("复制", fontSize = 14.sp) }
+                TextButton(onClick = { confirmClear = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("清除 AI 记录", fontSize = 14.sp) }
             }
         }
     }

@@ -363,4 +363,79 @@ class AnalysisTest {
         val old = JSONObject(AnalysisStore.encode(record)).apply { remove("suggestedTitle"); remove("suggestedTags") }
         assertEquals(record, AnalysisStore.decode(old.toString()))
     }
+
+    @Test fun resilientSuggestionParserDegradesInsteadOfDroppingPaidSummary() {
+        val noisy = "好的，分析结果如下：\n{\"summary\":\"## 结论\\n值得保留\",\"title\":\"超长".plus("字".repeat(140)) +
+            "\",\"tags\":[\"阅读\",\"a,b\",\"设计\",\"技术\",\"方法\",\"架构\",\"多余\"]}\n供参考。"
+        val parsed = Analysis.parseSuggestionsOrFallback(noisy)
+        assertEquals("## 结论\n值得保留", parsed.summary)
+        assertEquals(120, parsed.title.length)
+        assertEquals(listOf("阅读", "设计", "技术", "方法", "架构"), parsed.tags)
+
+        val plainMarkdown = "## 一句话概括\n模型没有输出 JSON，但总结内容本身完整。"
+        val fallback = Analysis.parseSuggestionsOrFallback(plainMarkdown)
+        assertEquals(plainMarkdown, fallback.summary)
+        assertEquals("", fallback.title)
+        assertTrue(fallback.tags.isEmpty())
+    }
+
+    @Test fun bookmarkAnalysisReusesExistingTagLibraryAndSupportsMetadataFallbackAndGranularApply() {
+        runBlocking {
+            db.bookmarks().insert(Bookmark(url = "https://a.example", canonical = "https://a.example", title = "历史条目", tags = "架构,阅读"))
+        }
+        val id = runBlocking {
+            db.bookmarks().insert(Bookmark(
+                url = "https://x.com/demo/status/1",
+                canonical = "https://x.com/demo/status/1",
+                title = "一条抓不到正文的 X 帖子",
+                notes = "讲极简工具为什么要把低频入口收进左侧栏",
+                tags = "设计"
+            ))
+        }
+        val key = "b-$id"; ai.clear(key); Snapshots.delete(app, id)
+        var capturedSystem = ""
+        var capturedUser = ""
+        Analysis.transport = { _, _, body ->
+            val msgs = JSONObject(body).getJSONArray("messages")
+            capturedSystem = msgs.getJSONObject(0).getString("content")
+            capturedUser = msgs.getJSONObject(1).getString("content")
+            response("""{"summary":"## 轻量整理\n极简工具应克制首页元素。","title":"极简工具的左侧栏收纳原则","tags":["架构","极简"]}""")
+        }
+        ai.run(key); waitUntil { ai.records[key] != null && ai.states[key] == null }
+        assertTrue("系统提示词应注入已有标签库：$capturedSystem", capturedSystem.contains("架构") && capturedSystem.contains("阅读"))
+        assertTrue("无正文时应显式标注轻量模式：$capturedUser", capturedUser.contains("未抓取到网页正文"))
+        // 单独点选一个建议标签，不改动原标题
+        ai.applySuggestedTag(key, "架构"); waitUntil { ai.states[key] == null }
+        assertEquals("一条抓不到正文的 X 帖子", runBlocking { db.bookmarks().byId(id)!!.title })
+        assertEquals("设计,架构", runBlocking { db.bookmarks().byId(id)!!.tags })
+        // 单独替换标题，不追加未勾选的 "极简"
+        ai.applySuggestedTitle(key); waitUntil { ai.states[key] == null }
+        assertEquals("极简工具的左侧栏收纳原则", runBlocking { db.bookmarks().byId(id)!!.title })
+        assertEquals("设计,架构", runBlocking { db.bookmarks().byId(id)!!.tags })
+    }
+
+    @Test fun sseDeltaParserAndStreamingFollowupUpdateLiveBuffer() {
+        assertEquals("你好", AiClient.parseStreamDelta("""{"choices":[{"delta":{"content":"你好"}}]}"""))
+        assertNull(AiClient.parseStreamDelta("""{"choices":[{"delta":{"role":"assistant"}}]}"""))
+        assertTrue(runCatching { AiClient.parseStreamDelta("""{"error":{"message":"rate limit"}}""") }.isFailure)
+
+        val n = note("流式追问测试材料"); val key = "n-${n.id}"
+        ai.run(key); waitUntil { ai.records[key] != null && ai.states[key] == null }
+        val prevStream = Analysis.streamTransport
+        val seen = mutableListOf<String>()
+        try {
+            Analysis.streamTransport = { _, _, body, onDelta ->
+                assertTrue(JSONObject(body).optBoolean("stream"))
+                onDelta("第一段"); seen += ai.streaming[key].orEmpty()
+                onDelta("，第二段")
+                "第一段，第二段"
+            }
+            ai.run(key, "用大白话讲透")
+            waitUntil { ai.records[key]?.messages?.size == 3 && ai.states[key] == null }
+            assertEquals("第一段，第二段", ai.records[key]!!.messages.last().text)
+            assertNull(ai.streaming[key])
+        } finally {
+            Analysis.streamTransport = prevStream
+        }
+    }
 }

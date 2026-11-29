@@ -35,6 +35,7 @@ internal class AnalysisController(
     val active: AnalysisTemplate get() = templates.firstOrNull { it.id == selected } ?: templates.first()
     val records = mutableStateMapOf<String, AnalysisRecord>()
     val states = mutableStateMapOf<String, String>()
+    val streaming = mutableStateMapOf<String, String>()
     val errors = mutableStateMapOf<String, String>()
     private val jobs = mutableMapOf<String, Job>()
     private val automatic = mutableSetOf<String>()
@@ -95,13 +96,13 @@ internal class AnalysisController(
     fun cancel(key: String) = cancelRequest(key, restoreRecord = true)
     private fun cancelRequest(key: String, restoreRecord: Boolean) {
         versions[key] = (versions[key] ?: 0L) + 1
-        jobs.remove(key)?.cancel(); automatic.remove(key); states.remove(key)
+        jobs.remove(key)?.cancel(); automatic.remove(key); states.remove(key); streaming.remove(key)
         loading.remove(key)?.cancel()
         if (restoreRecord && key !in records) { loaded.remove(key); load(key) }
     }
     fun clear(key: String) {
         onClear(key)
-        cancelRequest(key, restoreRecord = false); records.remove(key); loaded.remove(key); errors.remove(key)
+        cancelRequest(key, restoreRecord = false); records.remove(key); loaded.remove(key); errors.remove(key); streaming.remove(key)
         // 小文件删除同步完成，避免立即重新分析与异步删除互相覆盖。
         AnalysisStore.delete(context, key)
     }
@@ -116,44 +117,89 @@ internal class AnalysisController(
         }
         val item = db.bookmarks().byId(id)?.takeIf { it.deletedAt == 0L } ?: error("收藏已删除")
         var body = withContext(Dispatchers.IO) { Snapshots.get(context, id) }
-        if (body.isNullOrBlank() && allowFetch) {
-            require(fetchEnabled()) { "没有正文：请开启「页面信息抓取」，或把文章正文粘贴为普通笔记" }
-            require(item.url.startsWith("https://", true)) { "只能抓取 https 正文；请把正文粘贴为普通笔记" }
+        if (body.isNullOrBlank() && allowFetch && fetchEnabled() && item.url.startsWith("https://", true)) {
             states[key] = "正在提取正文…"
-            body = withContext(Dispatchers.IO) { Net.fetchArticle(item.url) }
-            val current = db.bookmarks().byId(id)
-            require(current != null && current.deletedAt == 0L && current.url == item.url) { "收藏已变化，本次抓取未保存" }
-            // 文件写入与主线程的编辑/删除不交错。
-            Snapshots.save(context, id, body.orEmpty())
+            body = runCatching { withContext(Dispatchers.IO) { Net.fetchArticle(item.url) } }.getOrNull()
+            if (!body.isNullOrBlank()) {
+                val current = db.bookmarks().byId(id)
+                require(current != null && current.deletedAt == 0L && current.url == item.url) { "收藏已变化，本次抓取未保存" }
+                // 文件写入与主线程的编辑/删除不交错。
+                Snapshots.save(context, id, body)
+            }
         }
-        require(!body.isNullOrBlank()) { "没有可分析的正文，请先提取正文或粘贴为普通笔记" }
-        return bookmarkSource(item, body.orEmpty())
+        if (!body.isNullOrBlank()) return bookmarkSource(item, body)
+        val hasMeta = item.title.isNotBlank() || item.summary.isNotBlank() || item.notes.isNotBlank()
+        require(hasMeta) {
+            if (!fetchEnabled()) "没有正文：请开启「页面信息抓取」，或补充标题/备注后再分析"
+            else "没有可分析的正文，请补充标题/备注或粘贴为普通笔记"
+        }
+        return bookmarkMetaSource(item)
     }
 
     private fun bookmarkSource(item: Bookmark, body: String): String =
         "标题：${item.title}\n链接：${item.url}\n我的备注：${item.notes}\n\n$body"
 
+    private fun bookmarkMetaSource(item: Bookmark): String =
+        "（注：未抓取到网页正文，以下仅依据已保存的标题、网页描述与个人备注整理，严禁编造原文细节）\n" +
+            "标题：${item.title}\n链接：${item.url}\n网页描述：${item.summary}\n我的备注：${item.notes}"
+
+    private fun currentBookmarkSource(item: Bookmark, body: String?): String =
+        if (!body.isNullOrBlank()) bookmarkSource(item, body) else bookmarkMetaSource(item)
+
     /** 只由用户确认调用，不发网络请求；标签与现有标签合并。 */
-    fun applySuggestions(key: String) {
-        if (!key.startsWith("b-") || jobs.containsKey(key) || states.containsKey(key)) return
-        val record = records[key] ?: return
-        if (record.suggestedTitle.isBlank()) return
+    fun applySuggestions(key: String) = applyBookmarkSuggestions(key, applyTitle = true, tagsToMerge = null)
+
+    /** 仅替换收藏标题，不改动现有标签。 */
+    fun applySuggestedTitle(key: String) = applyBookmarkSuggestions(key, applyTitle = true, tagsToMerge = emptyList())
+
+    /** 单独追加某一个推荐标签，不覆盖标题，也不因改过备注而锁死。 */
+    fun applySuggestedTag(key: String, tag: String) {
+        val clean = tag.trim()
+        if (!key.startsWith("b-") || clean.isEmpty() || jobs.containsKey(key) || states.containsKey(key)) return
         val id = key.substringAfter('-').toLong()
         val version = (versions[key] ?: 0L) + 1
         versions[key] = version
-        states[key] = "正在应用标题与标签…"; errors.remove(key)
+        states[key] = "正在添加标签…"; errors.remove(key)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 queue.withPermit {
-                    val body = withContext(Dispatchers.IO) { Snapshots.get(context, id) } ?: error("原文已变化，请重新分析后再应用")
+                    db.withTransaction {
+                        val current = db.bookmarks().byId(id)?.takeIf { it.deletedAt == 0L } ?: error("收藏已删除")
+                        val tags = TagRules.mergeCsv(current.tags, listOf(clean))
+                        check(db.bookmarks().setTags(id, tags) == 1) { "收藏已不存在" }
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (versions[key] == version) errors[key] = e.localizedMessage ?: "添加标签失败，请重试" }
+            finally { if (versions[key] == version) { states.remove(key); jobs.remove(key) } }
+        }
+        jobs[key] = job
+        job.start()
+    }
+
+    private fun applyBookmarkSuggestions(key: String, applyTitle: Boolean, tagsToMerge: List<String>?) {
+        if (!key.startsWith("b-") || jobs.containsKey(key) || states.containsKey(key)) return
+        val record = records[key] ?: return
+        if (applyTitle && record.suggestedTitle.isBlank()) return
+        val mergeList = tagsToMerge ?: record.suggestedTags
+        val id = key.substringAfter('-').toLong()
+        val version = (versions[key] ?: 0L) + 1
+        versions[key] = version
+        states[key] = if (mergeList.isEmpty()) "正在应用标题…" else "正在应用标题与标签…"; errors.remove(key)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                queue.withPermit {
+                    val body = withContext(Dispatchers.IO) { Snapshots.get(context, id) }
                     val updated = db.withTransaction {
                         val current = db.bookmarks().byId(id)?.takeIf { it.deletedAt == 0L } ?: error("收藏已删除")
-                        require(Analysis.hash(bookmarkSource(current, body)) == record.hash) { "收藏内容已变化，请重新分析后再应用建议" }
-                        val tags = TagRules.mergeCsv(current.tags, record.suggestedTags)
-                        check(db.bookmarks().setTitle(id, record.suggestedTitle) == 1 && db.bookmarks().setTags(id, tags) == 1) { "收藏已不存在" }
-                        current.copy(title = record.suggestedTitle, tags = tags)
+                        require(Analysis.hash(currentBookmarkSource(current, body)) == record.hash) { "收藏内容已变化，请重新分析后再应用建议" }
+                        val nextTitle = if (applyTitle) record.suggestedTitle else current.title
+                        val nextTags = if (mergeList.isNotEmpty()) TagRules.mergeCsv(current.tags, mergeList) else current.tags
+                        if (applyTitle) check(db.bookmarks().setTitle(id, nextTitle) == 1) { "收藏已不存在" }
+                        if (mergeList.isNotEmpty()) check(db.bookmarks().setTags(id, nextTags) == 1) { "收藏已不存在" }
+                        current.copy(title = nextTitle, tags = nextTags)
                     }
-                    val next = record.copy(hash = Analysis.hash(bookmarkSource(updated, body)), updatedAt = System.currentTimeMillis())
+                    val next = record.copy(hash = Analysis.hash(currentBookmarkSource(updated, body)), updatedAt = System.currentTimeMillis())
                     AnalysisStore.save(context, key, next)
                     records[key] = next
                 }
@@ -174,7 +220,7 @@ internal class AnalysisController(
         val connection = config()
         val version = (versions[key] ?: 0L) + 1
         versions[key] = version
-        errors.remove(key); states[key] = "等待分析…"
+        errors.remove(key); streaming.remove(key); states[key] = "等待分析…"
         if (automaticRequest) automatic.add(key)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -193,9 +239,20 @@ internal class AnalysisController(
                     if (automaticRequest && old?.hash == hash) { records[key] = old; return@withPermit }
                     if (question != null) require(old != null && old.hash == hash) { "正文已变化或还没有总结，请先重新分析再继续对话" }
                     states[key] = if (question == null) "正在分析…" else "正在回答…"
-                    val requestSystem = if (question == null) system + (if (suggest) Analysis.SUGGESTIONS else "") else old!!.system
-                    val answer = Analysis.answer(connection, requestSystem, text, if (question == null) null else old, question)
-                    val suggestions = if (suggest) Analysis.suggestions(answer) else null
+                    val existingTags = if (suggest) withContext(Dispatchers.IO) { Links.tagTotals(db.bookmarks().all()).map { it.first } } else emptyList()
+                    val requestSystem = if (question == null) {
+                        system + (if (suggest) Analysis.suggestionsInstruction(existingTags) else "")
+                    } else old!!.system
+                    val answer = if (suggest) {
+                        Analysis.answer(connection, requestSystem, text, null, null)
+                    } else {
+                        Analysis.answerStreaming(connection, requestSystem, text, if (question == null) null else old, question) { partial ->
+                            scope.launch {
+                                if (versions[key] == version) streaming[key] = partial
+                            }
+                        }
+                    }
+                    val suggestions = if (suggest) Analysis.parseSuggestionsOrFallback(answer) else null
                     // 网络返回后再次验证，防止删除/加密/改正文期间旧结果落盘。
                     require(Analysis.hash(source(key, allowFetch = false)) == hash) { "内容已变化，本次结果未保存，请重新分析" }
                     val record = if (question == null) AnalysisRecord(hash, system, selectedTemplate.name, text.length,
@@ -204,7 +261,7 @@ internal class AnalysisController(
                     else old!!.copy(messages = old.messages + AnalysisMessage("user", question) + AnalysisMessage("assistant", answer), updatedAt = System.currentTimeMillis())
                     // 小 JSON 在主线程原子落盘，取消/转私密不会与 IO 写入交错使明文记录复活。
                     AnalysisStore.save(context, key, record)
-                    records[key] = record; loaded.add(key); errors.remove(key)
+                    records[key] = record; loaded.add(key); errors.remove(key); streaming.remove(key)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -212,7 +269,7 @@ internal class AnalysisController(
             }
             finally {
                 if (versions[key] == version) {
-                    states.remove(key); jobs.remove(key); automatic.remove(key)
+                    states.remove(key); streaming.remove(key); jobs.remove(key); automatic.remove(key)
                     if (key !in records) {
                         loading.remove(key)?.cancel(); loaded.remove(key); load(key)
                     }

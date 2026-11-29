@@ -77,6 +77,7 @@ class TranslateTest {
             val source = (1..30).joinToString("\n\n") { "第 $it 段" + "内容".repeat(300) }
             val result = Translate.translate(config, source) { done, total -> steps += done to total }
             assertEquals(calls.get(), steps.size)
+            assertEquals((1..calls.get()).toList(), steps.map { it.first }.sorted())
             assertEquals(listOf(calls.get()), steps.map { it.second }.distinct())
             assertEquals(calls.get(), result.split("\n\n").size)
             assertTrue(calls.get() > 1)
@@ -93,13 +94,13 @@ class TranslateTest {
     }
 
     @Test fun theOvershootIsAnnouncedInsteadOfQuietlyDropped() = runBlocking {
-        var sent = 0
-        Translate.transport = { _, _, body -> sent += userContent(body).length; response("译${userContent(body)}") }
+        val sent = AtomicInteger(0)
+        Translate.transport = { _, _, body -> sent.addAndGet(userContent(body).length); response("译${userContent(body)}") }
         try {
             val source = "字".repeat(Translate.MAX_CHARS + 500)
             val result = Translate.translate(config, source)
             assertTrue(result.contains("只翻译了前 ${Translate.MAX_CHARS} 字"))
-            assertTrue("实际发出 $sent 字", sent == Translate.MAX_CHARS)
+            assertTrue("实际发出 ${sent.get()} 字", sent.get() == Translate.MAX_CHARS)
         } finally { Translate.transport = realTransport }
     }
 

@@ -132,6 +132,110 @@ object Net {
     }
 
     /**
+     * 携带 Bearer 密钥的同源 HTTPS SSE 流式 POST（严格阻断跨域重定向泄露密钥）。
+     * 若上游代理忽略 `stream: true` 返回普通 `application/json`，自动回调为单条完整 JSON 字符串。
+     */
+    fun postStream(
+        endpoint: String,
+        apiKey: String,
+        body: String,
+        onEvent: (payload: String, isSse: Boolean) -> Unit
+    ) {
+        require(endpoint.startsWith("https://", true)) { "AI 接口必须走 https" }
+        require(Links.valid(endpoint)) { "AI 接口地址不合法" }
+        require(apiKey.isNotBlank()) { "还没有填写接口密钥" }
+        val originHost = Links.rawHost(endpoint)
+        val payloadBytes = body.toByteArray(Charsets.UTF_8)
+        var target = endpoint
+        var hops = 0
+        while (true) {
+            val connection = (URL(target).openConnection() as HttpURLConnection).apply {
+                connectTimeout = TIMEOUT_MS
+                readTimeout = POST_READ_TIMEOUT_MS
+                instanceFollowRedirects = false
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "text/event-stream, application/json")
+                setRequestProperty("Authorization", "Bearer $apiKey")
+                setRequestProperty("User-Agent", "LinkVault/1.7 (local bookmark manager)")
+                setRequestProperty("Connection", "close")
+            }
+            try {
+                connection.outputStream.use { it.write(payloadBytes) }
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                    require(!location.isNullOrBlank()) { "接口返回了空的重定向地址" }
+                    require(hops++ < MAX_REDIRECTS) { "接口重定向次数过多，已停止" }
+                    val next = runCatching { URI(target).resolve(location) }.getOrNull()
+                        ?: error("接口返回的重定向地址无法解析")
+                    target = next.toString()
+                    require(target.startsWith("https://", true) && Links.valid(target)) {
+                        "接口重定向到了不安全或无效的地址，已停止"
+                    }
+                    val host = Links.rawHost(target)
+                    require(host == originHost) { "接口跳转到了另一个域名（$host），为避免密钥外泄已停止" }
+                    continue
+                }
+                if (code !in 200..299) {
+                    val raw = connection.errorStream ?: connection.inputStream
+                    val bytes = openStream(raw, connection.contentEncoding?.lowercase(Locale.ROOT).orEmpty())
+                        .use { Streams.readAtMost(it, MAX_REPLY_BYTES) }
+                    val text = String(bytes, Charsets.UTF_8)
+                    val reason = runCatching { JSONObject(text).optJSONObject("error")?.optString("message")?.trim() }
+                        .getOrNull().orEmpty()
+                    error("接口返回 HTTP $code" + if (reason.isBlank()) "" else "：${reason.take(200)}")
+                }
+                val contentType = connection.contentType?.lowercase(Locale.ROOT).orEmpty()
+                val stream = openStream(connection.inputStream, connection.contentEncoding?.lowercase(Locale.ROOT).orEmpty())
+                if (!contentType.contains("text/event-stream")) {
+                    val bytes = stream.use { Streams.readAtMost(it, MAX_REPLY_BYTES) }
+                    onEvent(String(bytes, Charsets.UTF_8), false)
+                    return
+                }
+                stream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    var totalChars = 0
+                    val dataLines = StringBuilder()
+                    fun flushEvent(): Boolean {
+                        if (dataLines.isEmpty()) return false
+                        val data = dataLines.toString().trim()
+                        dataLines.setLength(0)
+                        if (data.isEmpty()) return false
+                        if (data == "[DONE]") return true
+                        onEvent(data, true)
+                        return false
+                    }
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        totalChars += line.length + 1
+                        if (totalChars > MAX_REPLY_BYTES) break
+                        if (line.isEmpty()) {
+                            if (flushEvent()) break
+                            continue
+                        }
+                        if (line.startsWith("data:")) {
+                            val part = line.removePrefix("data:").trimStart()
+                            if (part == "[DONE]") {
+                                flushEvent()
+                                break
+                            }
+                            if (dataLines.isNotEmpty()) dataLines.append('\n')
+                            dataLines.append(part)
+                        }
+                    }
+                    flushEvent()
+                }
+                return
+            } catch (e: IOException) {
+                throw IOException(e.message ?: "网络请求失败", e)
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    /**
      * 供自更新模块复用的受控流式读取入口（支持单测本地环回桩服务及 GitHub Releases CDN 跳转）。
      */
     internal fun <T> streamGet(
