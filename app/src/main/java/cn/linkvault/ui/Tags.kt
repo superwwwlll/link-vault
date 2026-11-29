@@ -3,6 +3,7 @@ package cn.linkvault
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun TagsPage(vm: VaultViewModel) {
+internal fun TagsPage(vm: VaultViewModel, onOpenDrawer: (() -> Unit)? = null) {
     var query by rememberSaveable { mutableStateOf("") }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(TagSort.COUNT) }
@@ -102,47 +103,53 @@ internal fun TagsPage(vm: VaultViewModel) {
         return
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!searchExpanded) {
-            Text(
-                "标签",
-                Modifier.weight(1f).padding(start = 16.dp),
-                fontSize = 20.sp,
-                lineHeight = 26.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    if (searchExpanded) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.widthIn(max = FeedMaxWidth).fillMaxWidth()) {
+                SearchBox(
+                    query, { query = it.take(VaultLimits.MAX_TAGS_CHARS) }, "查找标签",
+                    Modifier.fillMaxWidth(),
+                    onExpandedChange = { searchExpanded = it }, initiallyExpanded = true
+                )
+            }
         }
-        SearchBox(
-            query, { query = it.take(VaultLimits.MAX_TAGS_CHARS) }, "查找标签",
-            if (searchExpanded) Modifier.weight(1f).padding(horizontal = 12.dp) else Modifier.width(48.dp),
-            onExpandedChange = { searchExpanded = it }, initiallyExpanded = searchExpanded
+    } else {
+        FlomoTopBar(
+            title = "标签",
+            onOpenDrawer = onOpenDrawer,
+            trailing = {
+                IconButton(onClick = { searchExpanded = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(Glyph.Search, "展开搜索", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onBackground)
+                }
+            }
         )
     }
     val tagCount = if (query.isEmpty()) "${totals.size} 个标签" else "${visible.size} / ${totals.size} 个标签"
     val stackSort = LocalDensity.current.fontScale >= 1.7f
-    if (stackSort) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp)) {
-        Text(tagCount, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.align(Alignment.End)) {
-            TextButton(onClick = { sortMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("排序：${sort.label}", color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
-            }
-            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                TagSort.entries.forEach { option ->
-                    DropdownMenuItem(text = { Text(option.label) }, onClick = { sort = option; sortMenu = false })
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (stackSort) Column(Modifier.widthIn(max = FeedMaxWidth).fillMaxWidth().padding(start = 16.dp, end = 8.dp)) {
+            Text(tagCount, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.align(Alignment.End)) {
+                TextButton(onClick = { sortMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("排序：${sort.label}", color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
+                }
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    TagSort.entries.forEach { option ->
+                        DropdownMenuItem(text = { Text(option.label) }, onClick = { sort = option; sortMenu = false })
+                    }
                 }
             }
-        }
-    } else Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(tagCount, Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box {
-            TextButton(onClick = { sortMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("排序：${sort.label}", color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
-            }
-            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                TagSort.entries.forEach { option ->
-                    DropdownMenuItem(text = { Text(option.label) }, onClick = { sort = option; sortMenu = false })
+        } else Row(Modifier.widthIn(max = FeedMaxWidth).fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tagCount, Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box {
+                TextButton(onClick = { sortMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("排序：${sort.label}", color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
+                }
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    TagSort.entries.forEach { option ->
+                        DropdownMenuItem(text = { Text(option.label) }, onClick = { sort = option; sortMenu = false })
+                    }
                 }
             }
         }
@@ -151,15 +158,25 @@ internal fun TagsPage(vm: VaultViewModel) {
     if (visible.isEmpty()) {
         EmptyState(Glyph.Tag, if (totals.isEmpty()) "暂无标签" else "没有匹配的标签")
     } else LazyColumn(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.weight(1f).fillMaxWidth().testTag("tags-list"),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(visible, key = { Links.tagKey(it.first) }) { (tag, count) ->
             var menu by remember { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth()) {
+            val shape = RoundedCornerShape(14.dp)
+            Surface(
+                shape = shape,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .widthIn(max = FeedMaxWidth)
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            ) {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { vm.tag(tag) }.padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.Top
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { vm.tag(tag) }.padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         tag,
@@ -193,7 +210,6 @@ internal fun TagsPage(vm: VaultViewModel) {
                         }
                     }
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -250,6 +251,131 @@ internal fun EmptyState(icon: ImageVector, title: String, subtitle: String = "")
         Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         if (subtitle.isNotBlank()) {
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/**
+ * 方案 A 极简顶栏：左侧「≡ 左侧栏 + 当前视图标题 ▾」，右侧仅留搜索或定制动作；
+ * 居中限制在 FeedMaxWidth 内，与下方浮卡流严格对齐。
+ */
+@Composable
+internal fun FlomoTopBar(
+    title: String,
+    onOpenDrawer: (() -> Unit)? = null,
+    titleSuffix: (@Composable RowScope.() -> Unit)? = null,
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            Modifier
+                .widthIn(max = FeedMaxWidth)
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onOpenDrawer != null) {
+                IconButton(
+                    onClick = onOpenDrawer,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Glyph.Menu, "打开左侧栏", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onBackground)
+                }
+            } else {
+                Spacer(Modifier.width(10.dp))
+            }
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .then(if (onOpenDrawer != null) Modifier.clickable(onClick = onOpenDrawer) else Modifier)
+                    .padding(end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    title,
+                    fontSize = 19.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                if (onOpenDrawer != null) {
+                    Icon(
+                        Glyph.ChevronDown,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                titleSuffix?.invoke(this)
+            }
+            trailing()
+        }
+    }
+}
+
+/**
+ * 方案 A 底部悬浮录入胶囊（参考 flomo 底部悬浮输入条，单手拇指热区直达）。
+ */
+@Composable
+internal fun FlomoCaptureDock(
+    placeholder: String,
+    contentDescription: String,
+    onPrimaryClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailingIcon: ImageVector? = null,
+    trailingDescription: String? = null,
+    onTrailingClick: (() -> Unit)? = null
+) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .widthIn(max = FeedMaxWidth)
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp))
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(start = 16.dp, end = if (trailingIcon != null) 4.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .semantics { this.contentDescription = contentDescription }
+                    .clickable(onClick = onPrimaryClick),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Glyph.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    placeholder,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (trailingIcon != null && onTrailingClick != null) {
+                IconButton(onClick = onTrailingClick, modifier = Modifier.size(48.dp)) {
+                    Icon(trailingIcon, trailingDescription, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
     }
 }

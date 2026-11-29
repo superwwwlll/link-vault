@@ -36,53 +36,61 @@ import androidx.compose.ui.unit.sp
  * 用户就会以为内容没了。
  */
 @Composable
-internal fun NotesPage(vm: VaultViewModel, listState: LazyListState = rememberLazyListState()) {
+internal fun NotesPage(
+    vm: VaultViewModel,
+    listState: LazyListState = rememberLazyListState(),
+    onOpenDrawer: (() -> Unit)? = null
+) {
     val notes = vm.notes
     val clipboard = LocalClipboardManager.current
-    val haptic = LocalHapticFeedback.current
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val rows = notes.visible
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "笔记",
-                Modifier.weight(1f).padding(start = 16.dp),
-                fontSize = 20.sp,
-                lineHeight = 26.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            IconButton(
-                onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) notes.search("") },
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    if (searchExpanded || notes.search.isNotEmpty()) Glyph.Close else Glyph.Search,
-                    if (searchExpanded || notes.search.isNotEmpty()) "收起搜索" else "展开搜索",
-                    Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        FlomoTopBar(
+            title = "笔记",
+            onOpenDrawer = onOpenDrawer,
+            trailing = {
+                IconButton(
+                    onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) notes.search("") },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        if (searchExpanded || notes.search.isNotEmpty()) Glyph.Close else Glyph.Search,
+                        if (searchExpanded || notes.search.isNotEmpty()) "收起搜索" else "展开搜索",
+                        Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
             }
-        }
-        if (searchExpanded || notes.search.isNotEmpty()) {
-            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                SearchBox(notes.search, { notes.search(it) }, "搜索笔记正文", initiallyExpanded = true)
-            }
-        }
-        NotesKeyRow(vm)
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        if (notes.hiddenByLock > 0) Text(
-            "另有 ${notes.hiddenByLock} 条私密笔记未参与搜索",
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (searchExpanded || notes.search.isNotEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.widthIn(max = FeedMaxWidth).fillMaxWidth()) {
+                    SearchBox(notes.search, { notes.search(it) }, "搜索笔记正文", initiallyExpanded = true)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.widthIn(max = FeedMaxWidth).fillMaxWidth()) {
+                NotesKeyRow(vm)
+            }
+        }
+        if (notes.hiddenByLock > 0) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                "另有 ${notes.hiddenByLock} 条私密笔记未参与搜索",
+                Modifier.widthIn(max = FeedMaxWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).testTag("notes-list"),
-            contentPadding = PaddingValues(bottom = 88.dp)
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("notes-list"),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (rows.isEmpty()) {
                 item(contentType = "empty") {
@@ -147,14 +155,33 @@ private fun NoteCard(row: NoteRow, onClick: () -> Unit, onCopy: () -> Unit) {
     // key 带上 unlocked —— 切后台自动锁定再解锁后回到掩码，不继承上一次"我展开过"。
     var revealed by rememberSaveable(row.id, row.locked) { mutableStateOf(false) }
     val masked = row.secret && !row.locked && !row.unreadable && !revealed
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
+    val cardShape = RoundedCornerShape(14.dp)
+    Surface(
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = if (LocalVaultDark.current) 0.dp else 0.75.dp,
+        modifier = Modifier
+            .widthIn(max = FeedMaxWidth)
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    buildString {
+                        append(if (row.secret) "私密 · " else "")
+                        append(Stamp.date(row.updatedAt)).append(" 改")
+                        if (!row.locked && !row.unreadable && !masked) append(" · ${row.text.length} 字")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 if (!masked && row.heading.isNotEmpty()) Text(
                     row.heading,
-                    fontSize = 16.sp,
+                    fontSize = 15.5.sp,
                     lineHeight = 23.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurface
@@ -167,8 +194,8 @@ private fun NoteCard(row: NoteRow, onClick: () -> Unit, onCopy: () -> Unit) {
                 }
                 if (preview.isNotEmpty()) Text(
                     preview,
-                    fontSize = 15.sp, lineHeight = 21.sp,
-                    maxLines = if (row.locked || row.unreadable || masked) 2 else 2,
+                    fontSize = 14.sp, lineHeight = 21.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     color = if (row.locked || row.unreadable || masked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                 )
@@ -181,21 +208,11 @@ private fun NoteCard(row: NoteRow, onClick: () -> Unit, onCopy: () -> Unit) {
                         Text("显示", style = MaterialTheme.typography.labelMedium)
                     }
                 }
-                Text(
-                    buildString {
-                        append(if (row.secret) "私密 · " else "")
-                        append(Stamp.date(row.updatedAt)).append(" 改")
-                        // 锁着的时候字数本身就是没说出来的内容，显示 0 字更像出错。
-                        if (!row.locked && !row.unreadable && !masked) append(" · ${row.text.length} 字")
-                    },
-                    fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
             if (!row.locked && !row.unreadable) IconButton(onClick = onCopy, modifier = Modifier.size(48.dp)) {
                 Icon(Glyph.Copy, "复制全文", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

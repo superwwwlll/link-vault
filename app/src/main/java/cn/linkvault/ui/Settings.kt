@@ -44,7 +44,8 @@ internal fun SettingsPage(
     onImport: () -> Unit,
     onPickFolder: () -> Unit,
     onSecureExport: (String) -> Unit = {},
-    onSecureImport: (String) -> Unit = {}
+    onSecureImport: (String) -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null
 ) {
     var secureAction by rememberSaveable { mutableStateOf<String?>(null) }
     var securePassword by rememberSaveable { mutableStateOf("") }
@@ -62,42 +63,34 @@ internal fun SettingsPage(
     val goBack: () -> Unit = { page = returnPage; returnPage = "" }
     BackHandler(enabled = page.isNotEmpty() && secureAction == null && !changeMaster) { goBack() }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (page.isEmpty()) {
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "设置",
-                        Modifier.weight(1f),
-                        fontSize = 20.sp,
-                        lineHeight = 26.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+            FlomoTopBar(
+                title = "设置",
+                onOpenDrawer = onOpenDrawer,
+                trailing = {
                     Text(
                         "当前 ${vm.installedVersionName}",
+                        Modifier.padding(end = 12.dp),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            }
+            )
         } else {
             PageToolbar(page, goBack)
         }
 
         key(page) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Column(
+                    Modifier
+                        .widthIn(max = FeedMaxWidth)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                 if (page.isEmpty()) {
                     val provider = AiProviders.presets.firstOrNull { it.id == vm.aiProvider } ?: AiProviders.presets.last()
 
@@ -301,6 +294,7 @@ internal fun SettingsPage(
                     }
                 }
                 Spacer(Modifier.height(24.dp))
+                }
             }
         }
     }
@@ -365,11 +359,11 @@ internal fun settingsTranslationStatus(enabled: Boolean, configured: Boolean): S
 @Composable
 private fun SettingsGroup(content: @Composable () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
     ) {
         Column(Modifier.fillMaxWidth()) { content() }
     }

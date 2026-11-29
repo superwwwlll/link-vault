@@ -40,23 +40,17 @@ class CollectionCompactUiTest {
 
     @Test fun compactEntrancesAndScrollHidingRemainUsable() {
         seed()
-        rule.onNodeWithTag("collection-result-count").assertTextEquals("最近收藏 · 16 条")
+        rule.onNodeWithText("链藏").assertIsDisplayed()
         rule.onNodeWithContentDescription("展开搜索").performClick()
         rule.onNode(hasSetTextAction()).performTextInput("示例 15")
         rule.onNodeWithTag("collection-result-count").assertTextEquals("搜索结果 · 1 条")
         rule.onNodeWithContentDescription("清空搜索").performClick()
         rule.onNodeWithContentDescription("关闭搜索").performClick()
-        rule.onNodeWithContentDescription("展开标签筛选").performClick()
-        rule.onNodeWithTag("collection-filter-技术").performClick().assertIsSelected()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-tag-技术").performScrollTo().performClick()
         rule.onNodeWithTag("collection-result-count").assertTextEquals("# 技术 · 16 条")
-        rule.onNodeWithTag("collection-filter-技术").performClick()
-        rule.onNodeWithTag("collection-result-count").assertTextEquals("最近收藏 · 16 条")
-        rule.onNodeWithContentDescription("收起标签筛选").performClick()
-        rule.onNodeWithTag("collection-more").performClick()
-        rule.onNodeWithText("随机翻一篇").assertIsDisplayed()
-        rule.onNodeWithText("多选当前结果").performClick()
-        rule.onNodeWithText("已选择 16 条").assertIsDisplayed()
-        rule.onNodeWithContentDescription("取消多选").performClick()
+        rule.onNodeWithContentDescription("清除标签筛选").performClick()
+        rule.onNodeWithText("链藏").assertIsDisplayed()
         rule.onAllNodesWithText("X").onFirst().assertIsDisplayed()
         rule.onAllNodesWithContentDescription("查看全部 6 个标签").onFirst().performClick()
         rule.onNodeWithText("全部标签（6）").assertIsDisplayed()
@@ -64,11 +58,10 @@ class CollectionCompactUiTest {
         rule.onNodeWithTag("collection-result-count").assertTextEquals("# 很长的研究方法标签补充说明 · 16 条")
         rule.onNodeWithTag("collection-list").performTouchInput { swipeUp() }
         rule.waitForIdle()
-        rule.onNodeWithText("书架").assertIsDisplayed()
         rule.onAllNodesWithContentDescription("收藏链接").assertCountEquals(0)
         rule.onNodeWithTag("collection-list").performScrollToIndex(0)
         rule.waitForIdle()
-        rule.onNodeWithText("书架").assertIsDisplayed()
+        rule.onAllNodesWithContentDescription("收藏链接").assertCountEquals(1)
     }
 
     @Test fun doubleFontScaleKeepsCountAndAllTagsReachable() {
@@ -84,7 +77,7 @@ class CollectionCompactUiTest {
                 }
             }
         }
-        rule.onNodeWithTag("collection-result-count").assertIsDisplayed().assertTextEquals("最近收藏 · 16 条")
+        rule.onNodeWithText("链藏").assertIsDisplayed()
         rule.onNodeWithText("AI 摘要 · 这是一条短结论。").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("AI · 标题 / 标签建议待确认").assertIsDisplayed()
         rule.onAllNodesWithContentDescription("查看全部 6 个标签").onFirst().performClick()

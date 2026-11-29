@@ -16,18 +16,19 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 @Composable
 fun VaultScreen(vm: VaultViewModel) {
@@ -162,8 +164,15 @@ fun VaultScreen(vm: VaultViewModel) {
         vm.toast("已复制 Markdown 链接")
     }
 
-    BackHandler(enabled = conversationKey != null || editing || vm.detailId != null || vm.trashOpen || vm.tab != 0) {
-        if (conversationKey != null) vm.closeAnalysisConversation()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+    val drawerAllowed = conversationKey == null && !editing && vm.detailId == null && !vm.trashOpen
+    fun openDrawer() { drawerScope.launch { drawerState.open() } }
+    fun closeDrawer() { drawerScope.launch { drawerState.close() } }
+
+    BackHandler(enabled = drawerState.isOpen || conversationKey != null || editing || vm.detailId != null || vm.trashOpen || vm.tab != 0) {
+        if (drawerState.isOpen) closeDrawer()
+        else if (conversationKey != null) vm.closeAnalysisConversation()
         else if (!vm.busy) {
             if (nd != null) noteCancelConfirm = true
             else if (d != null) cancelConfirm = true
@@ -174,185 +183,135 @@ fun VaultScreen(vm: VaultViewModel) {
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHost) },
-        bottomBar = {
-            if (conversationKey != null) {
-                // 独立对话页自己提供随输入法抬升的输入栏。
-            } else if (nd != null || d != null) {
-                // 编辑器自带底部随输入法抬升的拇指保存栏。
-            } else if (vm.detailId == null && !vm.trashOpen) {
-                val unreadCount = remember(vm.items) { vm.items.count { !it.archived && !it.read } }
-                Column(Modifier.navigationBarsPadding().background(MaterialTheme.colorScheme.surface)) {
-                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                    val labels = listOf("收藏", "笔记", "标签", "设置")
-                    val icons = listOf(Glyph.Bookmark, Glyph.Note, Glyph.Tag, Glyph.Settings)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                        labels.forEachIndexed { index, label ->
-                            val selected = vm.tab == index
-                            val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
-                                    .clickable { vm.tab(index) }
-                                    .semantics { this.selected = selected }
-                                    .padding(vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Box(contentAlignment = Alignment.TopEnd) {
-                                    Icon(icons[index], null, Modifier.padding(horizontal = 8.dp).size(21.dp), tint = tint)
-                                    if (index == 0 && unreadCount > 0) {
-                                        val badgeText = if (unreadCount > 99) "99+" else unreadCount.toString()
-                                        Text(
-                                            badgeText,
-                                            fontSize = 9.sp,
-                                            lineHeight = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .clearAndSetSemantics {}
-                                                .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-                                                .padding(horizontal = 3.dp, vertical = 0.5.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    label,
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = tint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerAllowed,
+        drawerContent = {
+            if (drawerState.currentValue != DrawerValue.Closed || drawerState.targetValue != DrawerValue.Closed) {
+                VaultDrawerSheet(
+                    vm = vm,
+                    isDark = isDark,
+                    onClose = ::closeDrawer,
+                    onRandom = {
+                        closeDrawer()
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        vm.randomRead()
                     }
-                }
-            }
-        },
-        floatingActionButton = {
-            if (conversationKey == null && !editing && vm.detailId == null && !vm.trashOpen) {
-                when {
-                    vm.tab == 0 && fabShown && !collectionSelection -> {
-                        Surface(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                vm.edit(Draft())
-                            },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .semantics { contentDescription = "收藏链接" }
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Glyph.Add, null, Modifier.size(18.dp))
-                                Text("收录", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        }
-                    }
-                    vm.tab == 1 && notesFabShown -> {
-                        Surface(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                vm.notes.create()
-                            },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .semantics { contentDescription = "新建笔记" }
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Glyph.Add, null, Modifier.size(18.dp))
-                                Text("记一笔", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        }
-                    }
-                }
+                )
             }
         }
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            if (vm.busy || vm.notes.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (vm.pending != null) Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = vm::importPending, enabled = !editing && conversationKey == null && !vm.busy && vm.preview == null) { Text(if (!editing && conversationKey == null) "有一条待收分享 · 点击处理" else "新分享已暂存，当前内容不受影响") }
-            }
-            vm.message?.let { text ->
-                Banner(text, action = { IconButton(onClick = vm::clearMessage, modifier = Modifier.size(48.dp)) { Icon(Glyph.Close, "关闭提示", Modifier.size(15.dp)) } })
-            }
-            if (d == null && vm.detailId == null && vm.tab == 0 && !vm.updateBannerDismissed) {
-                vm.available?.let { info ->
-                    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).padding(top = 10.dp, bottom = 10.dp)) {
-                                Text("发现新版本 ${info.versionName}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHost) }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                Column(Modifier.fillMaxSize()) {
+                    if (vm.busy || vm.notes.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (vm.pending != null) Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = vm::importPending, enabled = !editing && conversationKey == null && !vm.busy && vm.preview == null) { Text(if (!editing && conversationKey == null) "有一条待收分享 · 点击处理" else "新分享已暂存，当前内容不受影响") }
+                    }
+                    vm.message?.let { text ->
+                        Banner(text, action = { IconButton(onClick = vm::clearMessage, modifier = Modifier.size(48.dp)) { Icon(Glyph.Close, "关闭提示", Modifier.size(15.dp)) } })
+                    }
+                    if (d == null && vm.detailId == null && vm.tab == 0 && !vm.updateBannerDismissed) {
+                        vm.available?.let { info ->
+                            Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).padding(top = 10.dp, bottom = 10.dp)) {
+                                        Text("发现新版本 ${info.versionName}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    TextButton(onClick = { vm.downloadUpdate() }, enabled = !vm.updateDownloading, modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text(if (vm.updateDownloading) "${(vm.updateProgress * 100).toInt()}%" else "更新", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    IconButton(onClick = vm::dismissUpdateBanner, modifier = Modifier.size(48.dp)) { Icon(Glyph.Close, "忽略这次更新", Modifier.size(15.dp)) }
+                                }
                             }
-                            TextButton(onClick = { vm.downloadUpdate() }, enabled = !vm.updateDownloading, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(if (vm.updateDownloading) "${(vm.updateProgress * 100).toInt()}%" else "更新", style = MaterialTheme.typography.bodyMedium)
-                            }
-                            IconButton(onClick = vm::dismissUpdateBanner, modifier = Modifier.size(48.dp)) { Icon(Glyph.Close, "忽略这次更新", Modifier.size(15.dp)) }
+                        }
+                    }
+                    if (!editing && vm.detailId == null && (vm.tab == 0 || vm.tab == 1) && !vm.trashOpen) {
+                        val url = vm.clipboardCandidate
+                        val text = vm.clipboardText
+                        if (url != null || text != null) ClipboardSuggestion(
+                            url = url,
+                            text = text,
+                            onSaveUrl = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                vm.quickSaveClipboard()
+                            },
+                            onSaveNote = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                vm.saveClipboardAsNote()
+                            },
+                            onDismiss = vm::dismissClipboard
+                        )
+                    }
+                    when {
+                        conversationKey != null -> AnalysisConversationPage(vm, conversationKey, vm::closeAnalysisConversation)
+                        nd != null && vm.notes.draftLocked -> LockedDraftPage(vm, onBack = { noteCancelConfirm = true })
+                        nd != null -> NotesEditorPage(vm, nd, onBack = { noteCancelConfirm = true })
+                        d != null -> EditorPage(vm, d, onBack = { cancelConfirm = true })
+                        vm.detailId != null -> {
+                            if (detail != null) DetailPage(vm, detail, onBack = vm::closeDetail, onEdit = { vm.open(detail) }, onOpen = { openLink(detail) }, onShare = { share(detail) }, onDelete = { deleteId = detail.id }, onCopyMarkdown = { copyMarkdown(detail) })
+                            else { PageToolbar("收藏详情", vm::closeDetail); EmptyState(Glyph.Bookmark, if (vm.loading) "正在载入" else "这条收藏已不存在") }
+                        }
+                        vm.trashOpen -> TrashPage(vm, onBack = vm::closeTrash)
+                        vm.tab == 1 -> NotesPage(vm, listState = notesListState, onOpenDrawer = ::openDrawer)
+                        vm.tab == 2 -> TagsPage(vm, onOpenDrawer = ::openDrawer)
+                        vm.tab == 3 -> SettingsPage(vm, ::launchExport, ::launchExportHtml, ::launchExportPortalHtml, ::launchExportMarkdown, ::launchImport, ::launchFolder, ::launchSecureExport, ::launchSecureImport, onOpenDrawer = ::openDrawer)
+                        else -> CollectionPage(
+                            vm = vm,
+                            onShare = ::share,
+                            onDelete = { deleteId = it.id },
+                            onCopy = ::copyLink,
+                            onCopyMarkdown = ::copyMarkdown,
+                            onOpen = ::openLink,
+                            listState = collectionListState,
+                            onSelectionChange = { collectionSelection = it },
+                            onOpenDrawer = ::openDrawer
+                        )
+                    }
+                }
+
+                // 方案 A 底部悬浮录入胶囊（零底栏，单手拇指直达）
+                if (drawerAllowed) {
+                    when {
+                        vm.tab == 0 && fabShown && !collectionSelection -> {
+                            FlomoCaptureDock(
+                                placeholder = "粘贴链接或随手记一笔…",
+                                contentDescription = "收藏链接",
+                                onPrimaryClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.edit(Draft())
+                                },
+                                trailingIcon = Glyph.Note,
+                                trailingDescription = "新建笔记",
+                                onTrailingClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.notes.create()
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                            )
+                        }
+                        vm.tab == 1 && notesFabShown -> {
+                            FlomoCaptureDock(
+                                placeholder = "写一条随手笔记…",
+                                contentDescription = "新建笔记",
+                                onPrimaryClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.notes.create()
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                            )
                         }
                     }
                 }
-            }
-            if (!editing && vm.detailId == null && (vm.tab == 0 || vm.tab == 1) && !vm.trashOpen) {
-                val url = vm.clipboardCandidate
-                val text = vm.clipboardText
-                if (url != null || text != null) ClipboardSuggestion(
-                    url = url,
-                    text = text,
-                    onSaveUrl = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        vm.quickSaveClipboard()
-                    },
-                    onSaveNote = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        vm.saveClipboardAsNote()
-                    },
-                    onDismiss = vm::dismissClipboard
-                )
-            }
-            when {
-                conversationKey != null -> AnalysisConversationPage(vm, conversationKey, vm::closeAnalysisConversation)
-                nd != null && vm.notes.draftLocked -> LockedDraftPage(vm, onBack = { noteCancelConfirm = true })
-                nd != null -> NotesEditorPage(vm, nd, onBack = { noteCancelConfirm = true })
-                d != null -> EditorPage(vm, d, onBack = { cancelConfirm = true })
-                vm.detailId != null -> {
-                    if (detail != null) DetailPage(vm, detail, onBack = vm::closeDetail, onEdit = { vm.open(detail) }, onOpen = { openLink(detail) }, onShare = { share(detail) }, onDelete = { deleteId = detail.id }, onCopyMarkdown = { copyMarkdown(detail) })
-                    else { PageToolbar("收藏详情", vm::closeDetail); EmptyState(Glyph.Bookmark, if (vm.loading) "正在载入" else "这条收藏已不存在") }
-                }
-                vm.trashOpen -> TrashPage(vm, onBack = vm::closeTrash)
-                vm.tab == 1 -> NotesPage(vm, listState = notesListState)
-                vm.tab == 2 -> TagsPage(vm)
-                vm.tab == 3 -> SettingsPage(vm, ::launchExport, ::launchExportHtml, ::launchExportPortalHtml, ::launchExportMarkdown, ::launchImport, ::launchFolder, ::launchSecureExport, ::launchSecureImport)
-                else -> CollectionPage(
-                    vm = vm,
-                    onShare = ::share,
-                    onDelete = { deleteId = it.id },
-                    onCopy = ::copyLink,
-                    onCopyMarkdown = ::copyMarkdown,
-                    onOpen = ::openLink,
-                    listState = collectionListState,
-                    onSelectionChange = { collectionSelection = it }
-                )
             }
         }
     }
@@ -408,7 +367,236 @@ private fun ClipboardSuggestion(
 }
 
 /**
- * 向下滚动时收起收藏页导航栏里的添加按钮。回到列表顶部时必须显示。
+ * 方案 A 左侧抽屉：收纳全部视图、标签目录、排序/随机翻一篇、回收站、AI、备份与设置，
+ * 让首页保持 flomo 式的绝对清净。
+ */
+@Composable
+private fun VaultDrawerSheet(
+    vm: VaultViewModel,
+    isDark: Boolean,
+    onClose: () -> Unit,
+    onRandom: () -> Unit
+) {
+    val unarchivedCount = remember(vm.items) { vm.items.count { !it.archived } }
+    val unreadCount = remember(vm.items) { vm.items.count { !it.archived && !it.read } }
+    val readCount = remember(vm.items) { vm.items.count { !it.archived && it.read } }
+    val archivedCount = remember(vm.items) { vm.items.count { it.archived } }
+    val tagTotals = remember(vm.items) { Links.tagTotals(vm.items) }
+
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerContentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.widthIn(min = 264.dp, max = 300.dp).testTag("vault-drawer")
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("链藏", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "$unarchivedCount 收藏 · $unreadCount 未读 · ${tagTotals.size} 标签",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                    Icon(Glyph.Close, "关闭左侧栏", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                DrawerNavRow(
+                    label = "全部收藏",
+                    count = unarchivedCount,
+                    selected = vm.tab == 0 && vm.scope == 0 && vm.filter.isEmpty(),
+                    tag = "drawer-scope-0"
+                ) { vm.tab(0); vm.scope(0); vm.filter(""); onClose() }
+                DrawerNavRow(
+                    label = "未读",
+                    count = unreadCount,
+                    selected = vm.tab == 0 && vm.scope == 1 && vm.filter.isEmpty(),
+                    tag = "drawer-scope-1"
+                ) { vm.tab(0); vm.scope(1); vm.filter(""); onClose() }
+                DrawerNavRow(
+                    label = "已读",
+                    count = readCount,
+                    selected = vm.tab == 0 && vm.scope == 2 && vm.filter.isEmpty(),
+                    tag = "drawer-scope-2"
+                ) { vm.tab(0); vm.scope(2); vm.filter(""); onClose() }
+                DrawerNavRow(
+                    label = "已归档",
+                    count = archivedCount,
+                    selected = vm.tab == 0 && vm.scope == 3 && vm.filter.isEmpty(),
+                    tag = "drawer-scope-3"
+                ) { vm.tab(0); vm.scope(3); vm.filter(""); onClose() }
+                DrawerNavRow(
+                    label = "随手笔记",
+                    count = vm.notes.total,
+                    selected = vm.tab == 1,
+                    tag = "drawer-notes"
+                ) { vm.tab(1); onClose() }
+
+                HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 8.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("全部标签", Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(
+                        onClick = { vm.tab(2); onClose() },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("drawer-manage-tags"),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) { Text("管理标签", fontSize = 12.sp) }
+                }
+                if (tagTotals.isEmpty()) {
+                    Text("暂无标签", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    tagTotals.forEach { (tag, count) ->
+                        val active = vm.tab == 0 && vm.filter == tag
+                        DrawerNavRow(
+                            label = "# $tag",
+                            count = count,
+                            selected = active,
+                            tag = "drawer-tag-$tag"
+                        ) {
+                            vm.tab(0)
+                            vm.filter(if (active) "" else tag)
+                            onClose()
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = { vm.setSort(if (vm.sortOrder == 0) 1 else 0) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(if (vm.sortOrder == 0) "排序：最新收藏" else "排序：最近更新", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (unarchivedCount > 0) {
+                        TextButton(
+                            onClick = onRandom,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) { Text("随机翻一篇", fontSize = 12.sp) }
+                    }
+                }
+                DrawerActionRow("回收站", Glyph.Delete, trailing = if (vm.trashItems.isNotEmpty()) "${vm.trashItems.size}" else "", tag = "drawer-trash") {
+                    vm.openTrash(); onClose()
+                }
+                DrawerActionRow("AI 助手与翻译", Glyph.Globe, tag = "drawer-ai") {
+                    vm.openSettings("AI 接口"); onClose()
+                }
+                DrawerActionRow("备份与同步", Glyph.Cloud, tag = "drawer-backup") {
+                    vm.openSettings("备份与更新"); onClose()
+                }
+                DrawerActionRow(
+                    "设置",
+                    Glyph.Settings,
+                    trailing = if (isDark) "深色" else "浅色",
+                    selected = vm.tab == 3,
+                    tag = "drawer-settings"
+                ) {
+                    vm.tab(3); onClose()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerNavRow(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val countColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .testTag(tag)
+            .semantics { this.selected = selected }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            Modifier.weight(1f),
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.bodySmall,
+            color = countColor
+        )
+    }
+}
+
+@Composable
+private fun DrawerActionRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    trailing: String = "",
+    selected: Boolean = false,
+    tag: String,
+    onClick: () -> Unit
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .testTag(tag)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icon, null, Modifier.size(17.dp), tint = fg)
+        Text(label, Modifier.weight(1f), fontSize = 13.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (trailing.isNotEmpty()) {
+            Text(trailing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * 向下滚动时收起底部悬浮录入条，回到列表顶部或上滑时恢复显示。
  */
 @Composable
 private fun rememberFabShown(listState: LazyListState): Boolean {

@@ -77,7 +77,8 @@ class TelegramIntegrationUiTest {
         rule.waitUntil(10_000) { rule.runOnIdle { !vm.busy && vm.items.any { it.id == first.id } } }
         rule.runOnIdle { vm.clearMessage(); vm.compactCollection(false) }
         capture("ui-162-collection-comfortable")
-        rule.onNode(hasText("设置") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-settings").performClick()
         capture("ui-162-settings-home")
     }
 

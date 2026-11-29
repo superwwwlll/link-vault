@@ -95,38 +95,29 @@ class CollectionHomeVisualTest {
         }
     }
 
-    private fun assertHomeChrome(vm: VaultViewModel) {
-        listOf("未归档", "未读", "已读", "归档").forEachIndexed { index, label ->
-            val scope = rule.onNodeWithTag("collection-scope-$index").fetchSemanticsNode().boundsInRoot
-            val text = rule.onNode(hasText(label) and hasAnyAncestor(hasTestTag("collection-scope-$index")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertTrue("$label 被裁切 text=$text scope=$scope", text.left >= scope.left - 1f && text.right <= scope.right + 1f && text.top >= scope.top - 1f && text.bottom <= scope.bottom + 1f)
-        }
+    private fun assertHomeChrome(vm: VaultViewModel, captureDrawer: Boolean = false) {
         val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
         val add = rule.onNodeWithContentDescription("收藏链接").fetchSemanticsNode().boundsInRoot
-        val nav = rule.onNodeWithText("收藏").fetchSemanticsNode().boundsInRoot
-        assertTrue("收录主按钮应位于屏幕下半部拇指热区 add=$add root=$root", add.top >= root.height * 0.5f && add.left >= root.width * 0.45f)
-        assertTrue("收录主按钮不应压住底部导航栏 add=$add nav=$nav", add.bottom <= nav.top + 1f)
-        rule.onNodeWithText("书架").assertIsDisplayed()
-        rule.onNodeWithTag("collection-result-count").assertIsDisplayed()
-        listOf("未归档", "未读", "已读", "归档").forEachIndexed { index, label ->
-            rule.onNodeWithTag("collection-scope-$index").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
-            val again = rule.onNodeWithTag("collection-scope-$index").fetchSemanticsNode().boundsInRoot
-            val textAgain = rule.onNode(hasText(label) and hasAnyAncestor(hasTestTag("collection-scope-$index")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertTrue("$label 点选后被裁切 text=$textAgain scope=$again", textAgain.left >= again.left - 1f && textAgain.right <= again.right + 1f && textAgain.top >= again.top - 1f && textAgain.bottom <= again.bottom + 1f)
-        }
+        assertTrue("悬浮收录栏应位于屏幕底部拇指热区 add=$add root=$root", add.top >= root.height * 0.7f)
+        rule.onNodeWithText("链藏").assertIsDisplayed()
+        rule.onNodeWithContentDescription("展开搜索").assertIsDisplayed()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        if (captureDrawer) capture("home-v2-drawer")
+        rule.onNodeWithTag("drawer-scope-3").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("已归档").assertIsDisplayed()
     }
 
     @Test fun regularHome() {
         val vm = seed()
         val firstCard = hasAnyAncestor(hasTestTag("collection-bookmark-${vm.visible().first().id}"))
-        val stampBounds = rule.onNode(hasText("10月3日") and firstCard, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val stampBounds = rule.onNode(hasText("置顶 · 10月3日") and firstCard, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val sourceBounds = rule.onNode(hasText("少数派") and firstCard, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val tagBounds = rule.onNode(hasText("阅读") and firstCard, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("时间应在来源标签左侧 stamp=$stampBounds source=$sourceBounds", stampBounds.right <= sourceBounds.left + 1f)
         assertTrue("来源与自定义标签应排在同一行 source=$sourceBounds tag=$tagBounds", kotlin.math.abs(sourceBounds.center.y - tagBounds.center.y) <= 6f && sourceBounds.right <= tagBounds.left + 1f)
         assertTrue("时间与标签应在同一水平基线 stamp=$stampBounds tag=$tagBounds", kotlin.math.abs(stampBounds.center.y - tagBounds.center.y) <= 6f)
         capture("home-v2-regular")
-        assertHomeChrome(vm)
+        assertHomeChrome(vm, captureDrawer = true)
         capture("home-v2-scope-archived")
     }
 
@@ -139,9 +130,9 @@ class CollectionHomeVisualTest {
         rule.onNodeWithTag("collection-list").performTouchInput { swipeUp() }
         rule.waitForIdle()
         val row = rule.onNodeWithTag("collection-bookmark-${last.id}").fetchSemanticsNode().boundsInRoot
-        val nav = rule.onNodeWithText("收藏").fetchSemanticsNode().boundsInRoot
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
         val gap = with(rule.density) { 24.dp.toPx() }
-        assertTrue("最后一条被底栏挡住 row=$row nav=$nav", row.bottom <= nav.top - gap)
+        assertTrue("最后一条应保留底部余量 row=$row root=$root", row.bottom <= root.bottom - gap)
         capture("home-v2-narrow-large-end")
         rule.onNodeWithTag("collection-list").performScrollToIndex(0)
         assertHomeChrome(vm)

@@ -93,14 +93,13 @@ class VisualTest {
         rule.runOnIdle { vm.reload() }
         rule.waitUntil(20000) { rule.runOnIdle { vm.items.size == 3 } }
         rule.runOnIdle { vm.theme("light"); vm.scope(0); vm.search("") }
-        rule.onNodeWithText("书架").assertIsDisplayed()
-        // 真实点击验收：页签必须可点，搜索框必须能输入并筛选，而不是只看截图。
-        rule.onNode(hasText("未读") and hasClickAction()).performClick()
-        rule.onNode(hasText("未读") and hasClickAction()).assertIsSelected()
-        rule.onNode(hasText("未归档") and hasClickAction()).assertIsNotSelected()
+        rule.onNodeWithText("链藏").assertIsDisplayed()
+        // 真实点击验收：左侧栏视图切换、搜索输入与筛选必须全部可用，而不是只看截图。
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-scope-1").performScrollTo().performClick()
         rule.runOnIdle { check(vm.scope == 1) { "scope after unread click=${vm.scope}" } }
-        rule.onNode(hasText("未归档") and hasClickAction()).performClick()
-        rule.onNode(hasText("未归档") and hasClickAction()).assertIsSelected()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-scope-0").performScrollTo().performClick()
         rule.runOnIdle { check(vm.scope == 0) }
         rule.onNodeWithContentDescription("展开搜索").performClick()
         rule.onNode(hasSetTextAction()).performTextInput("Compose")
@@ -221,10 +220,12 @@ class VisualTest {
         rule.onNodeWithContentDescription("返回").performClick()
         rule.onNodeWithText("放弃编辑").performClick()
         rule.onNodeWithContentDescription("返回").performClick()
-        rule.onNode(hasText("标签") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-manage-tags").performScrollTo().performClick()
         rule.onAllNodesWithText("2 条").onFirst().assertExists()
         capture("04-tags-light")
-        rule.onNode(hasText("设置") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-settings").performClick()
         capture("05-settings-light")
         // AI 翻译默认收起，展开后的配置表单是这一版新增的主要入口，单独拍一张。
         rule.runOnIdle {
@@ -246,7 +247,8 @@ class VisualTest {
         // 库是进程内单例，上面清过收藏；笔记也先清一次，这几张截图每次拍到同一份内容。
         runBlocking { VaultDb.get(rule.activity).notes().clear() }
         val masterPassword = "链藏口令 demo 2026"
-        rule.onNode(hasText("笔记") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-notes").performScrollTo().performClick()
         rule.onNodeWithText("还没有笔记").assertIsDisplayed()
         // 没设过主密码时这一行只给「设主密码」：没有可解的东西，弹解锁框只是骗用户输一遍密码。
         // 页签切换先让短动画落地，避免空态已经出现而头部可见性尚未稳定。
@@ -292,20 +294,24 @@ class VisualTest {
         rule.onAllNodesWithText("显示").onFirst().performClick()
         capture("11-notes-unlocked-light")
         // 改密码弹窗同样拍不出来，这里只验收入口在设置页里存在。
-        rule.onNode(hasText("设置") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-settings").performClick()
         rule.onNodeWithText("修改主密码").performScrollTo().assertIsDisplayed()
         // 提示条的纯文本分支：链接那条 1.4.0 已经拍过，这里要的是「存为笔记」那颗按钮和它下面
         // 那行「存下来是明文笔记」。口令样子的内容无所谓——它只存在于测试沙箱。
-        rule.onNode(hasText("收藏") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-scope-0").performScrollTo().performClick()
         val clipboard = rule.activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("label", "工位机登录口令 Vault@2026 每季度换一次"))
         rule.runOnIdle { vm.checkClipboard(rule.activity) }
         rule.waitUntil(20000) { rule.runOnIdle { vm.clipboardText != null } }
         capture("13-clipboard-text-light")
         rule.runOnIdle { vm.dismissClipboard() }
-        rule.onNode(hasText("设置") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-settings").performClick()
         rule.onNodeWithText("深色").performScrollTo().performClick()
-        rule.onNode(hasText("收藏") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-scope-0").performScrollTo().performClick()
         capture("06-collection-dark")
         val uri = Uri.parse("content://cn.linkvault.test/backup.json")
         Shadows.shadowOf(rule.activity.contentResolver).registerInputStream(uri, Backup.encode(samples).inputStream())

@@ -70,9 +70,11 @@ class UiPolishTest {
 
     private fun scopes() {
         (0..3).forEach { index ->
-            rule.onNodeWithTag("collection-scope-$index").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+            rule.onNodeWithContentDescription("打开左侧栏").performClick()
+            rule.onNodeWithTag("drawer-scope-$index").performScrollTo().assertIsDisplayed().performClick()
         }
-        rule.onNodeWithTag("collection-scope-0").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        rule.onNodeWithTag("drawer-scope-0").performScrollTo().performClick()
     }
 
     @Test fun allFourScopesRemainReachableAtDoubleFont() {

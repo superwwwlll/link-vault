@@ -28,10 +28,10 @@ class TelegramSettingsSummaryTest {
         assertEquals("已开启", settingsTranslationStatus(true, true))
     }
 
-    @Test fun cinnabarActionsRemainReadableOnBothThemes() {
+    @Test fun emeraldActionsRemainReadableOnBothThemes() {
         for (scheme in listOf(DayColors, NightColors)) {
-            assertTrue(scheme.primary.red > scheme.primary.blue)
-            assertTrue(scheme.primary.red > scheme.primary.green)
+            assertTrue(scheme.primary.green > scheme.primary.red)
+            assertTrue(scheme.primary.green > scheme.primary.blue)
             assertTrue(contrast(scheme.primary, scheme.onPrimary) >= 4.5)
             assertTrue(contrast(scheme.primary, scheme.surface) >= 4.5)
             assertTrue(contrast(scheme.primaryContainer, scheme.onPrimaryContainer) >= 4.5)

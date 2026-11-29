@@ -129,9 +129,10 @@ internal fun DetailPage(
             }
         }
 
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
-                .weight(1f)
+                .widthIn(max = FeedMaxWidth)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -377,6 +378,7 @@ internal fun DetailPage(
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 DetailCompactAction("删除这条收藏", destructive = true, enabled = !vm.busy, onClick = onDelete)
             }
+        }
         }
 
         // 7. 沉底单手阅读操作栏（方案 B 核心：大拇指一键标已读、归档、打开原文；窄屏大字号自动收敛左侧次要动作保证主按钮完整）

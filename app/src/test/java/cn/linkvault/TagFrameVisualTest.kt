@@ -81,28 +81,28 @@ class TagFrameVisualTest {
         }
     }
 
-    private fun assertFilterHitsDoNotOverlap() {
-        val readingNode = rule.onNodeWithTag("collection-filter-阅读").performScrollTo()
-        val noteNode = rule.onNodeWithTag("collection-filter-笔记").performScrollTo()
+    private fun assertDrawerTagHitsDoNotOverlap() {
+        val readingNode = rule.onNodeWithTag("drawer-tag-阅读").performScrollTo()
+        val noteNode = rule.onNodeWithTag("drawer-tag-笔记").performScrollTo()
         val reading = readingNode.fetchSemanticsNode().boundsInRoot
         val note = noteNode.fetchSemanticsNode().boundsInRoot
         val density = rule.activity.resources.displayMetrics.density
-        assertTrue("筛选标签可点高度不足 $reading", reading.height >= 48f * density - 1f)
-        assertTrue("筛选标签可点宽度不足 $reading", reading.width >= 48f * density - 1f)
+        assertTrue("侧栏标签可点高度不足 $reading", reading.height >= 48f * density - 1f)
+        assertTrue("侧栏标签可点宽度不足 $reading", reading.width >= 48f * density - 1f)
         val separated = reading.right <= note.left + 0.5f || note.right <= reading.left + 0.5f ||
             reading.bottom <= note.top + 0.5f || note.bottom <= reading.top + 0.5f
-        assertTrue("筛选标签可点区域重叠 reading=$reading note=$note", separated)
+        assertTrue("侧栏标签可点区域重叠 reading=$reading note=$note", separated)
     }
 
     @Test fun lightTagsFilterDetailAndEditor() {
         val vm = seed()
         capture("tags-home")
-        rule.onNodeWithContentDescription("展开标签筛选").performClick()
-        assertFilterHitsDoNotOverlap()
-        rule.onNodeWithTag("collection-filter-设计").performClick().assertIsSelected()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        assertDrawerTagHitsDoNotOverlap()
+        rule.onNodeWithTag("drawer-tag-设计").performScrollTo().performClick()
         rule.onNodeWithTag("collection-result-count").assertTextEquals("# 设计 · 1 条")
         capture("tags-filter")
-        rule.onNodeWithTag("collection-filter-设计").performClick()
+        rule.onNodeWithContentDescription("清除标签筛选").performClick()
         rule.onNodeWithText("少数派：把读过的长文留在自己的书架上").performClick()
         rule.onNodeWithText("很长的研究方法标签").assertIsDisplayed()
         capture("tags-detail")
@@ -118,8 +118,8 @@ class TagFrameVisualTest {
     @Test fun darkTags() {
         seed(dark = true)
         capture("tags-home-dark")
-        rule.onNodeWithContentDescription("展开标签筛选").performClick()
-        assertFilterHitsDoNotOverlap()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        assertDrawerTagHitsDoNotOverlap()
         capture("tags-filter-dark")
     }
 
@@ -128,12 +128,12 @@ class TagFrameVisualTest {
         seed(scale = 2f)
         capture("tags-home-narrow-large")
         rule.onAllNodesWithContentDescription("查看全部 5 个标签").onFirst().performScrollTo().assertExists()
-        rule.onNodeWithContentDescription("展开标签筛选").performClick()
-        assertFilterHitsDoNotOverlap()
-        rule.onNodeWithTag("collection-filter-设计").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithContentDescription("打开左侧栏").performClick()
+        assertDrawerTagHitsDoNotOverlap()
+        rule.onNodeWithTag("drawer-tag-设计").performScrollTo().performClick()
         rule.onNodeWithTag("collection-result-count").assertTextEquals("# 设计 · 1 条")
         capture("tags-filter-narrow-large")
-        rule.onNodeWithTag("collection-filter-设计").performClick()
+        rule.onNodeWithContentDescription("清除标签筛选").performClick()
         rule.onNodeWithText("少数派：把读过的长文留在自己的书架上").performClick()
         rule.onNodeWithContentDescription("编辑收藏").performClick()
         rule.onNodeWithContentDescription("移除标签 很长的研究方法标签").performScrollTo().assertIsDisplayed()

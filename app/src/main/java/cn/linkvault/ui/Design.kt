@@ -69,53 +69,60 @@ object Glyph {
     val Globe = line("Globe", "M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2 M2 12H22 M12 2A15 15 0 0 1 12 22 M12 2A15 15 0 0 0 12 22")
     val Translate = line("Translate", "M5 8L11 14 M4 14L10 8L12 5 M2 5H14 M8 2H1 M22 22L17 12L12 22 M14 18H20")
     val External = line("External", "M14 4H20V10 M20 4L11 13 M18 14V19Q18 20 17 20H5Q4 20 4 19V7Q4 6 5 6H10")
+    val Menu = line("Menu", "M4 8H20 M4 15H15")
+    val ChevronDown = line("ChevronDown", "M6 9L12 15L18 9")
 }
 
-private val DayWhite = Color(0xFFFFFFFF)
-private val DayGroup = Color(0xFFF2F2F7)
-private val DayInk = Color(0xFF000000)
-private val DaySecondaryText = Color(0xFF636366)
-private val DayLine = Color(0xFFE5E5EA)
+// 方案 A · 浮墨卡片流（Flomo Stream）浅色与深色令牌：浅灰画布 + 纯白浮卡 + 克制松柏绿
+private val DayCanvas = Color(0xFFF4F5F7)
+private val DayCard = Color(0xFFFFFFFF)
+private val DayFillColor = Color(0xFFF2F4F7)
+private val DayInk = Color(0xFF1C1F23)
+private val DaySecondaryText = Color(0xFF5A6270)
+private val DayLine = Color(0xFFECEEF2)
 
 internal val DayColors = lightColorScheme(
-    primary = Color(0xFF9C3B2E), onPrimary = Color.White,
-    primaryContainer = DayGroup, onPrimaryContainer = DayInk,
+    primary = Color(0xFF257A52), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE8F5EE), onPrimaryContainer = Color(0xFF17593A),
     secondary = DaySecondaryText, onSecondary = Color.White,
-    secondaryContainer = DayGroup, onSecondaryContainer = DayInk,
-    tertiary = DaySecondaryText, onTertiary = Color.White,
-    tertiaryContainer = DayGroup, onTertiaryContainer = DayInk,
-    background = DayWhite, onBackground = DayInk,
-    surface = DayWhite, onSurface = DayInk,
-    surfaceVariant = DayGroup, onSurfaceVariant = DaySecondaryText,
-    surfaceTint = DayWhite,
-    inverseSurface = Color(0xFF1C1C1E), inverseOnSurface = DayWhite,
-    outline = Color(0xFFC7C7CC), outlineVariant = DayLine,
-    surfaceBright = DayWhite, surfaceDim = DayGroup,
-    surfaceContainerLowest = DayWhite, surfaceContainerLow = DayWhite,
-    surfaceContainer = DayWhite, surfaceContainerHigh = DayGroup,
-    surfaceContainerHighest = DayGroup
+    secondaryContainer = DayFillColor, onSecondaryContainer = DayInk,
+    tertiary = Color(0xFF3369B5), onTertiary = Color.White,
+    tertiaryContainer = DayFillColor, onTertiaryContainer = DayInk,
+    background = DayCanvas, onBackground = DayInk,
+    surface = DayCard, onSurface = DayInk,
+    surfaceVariant = DayFillColor, onSurfaceVariant = DaySecondaryText,
+    surfaceTint = DayCard,
+    inverseSurface = Color(0xFF1C1F23), inverseOnSurface = DayCard,
+    outline = Color(0xFFD5DAE2), outlineVariant = DayLine,
+    surfaceBright = DayCard, surfaceDim = DayCanvas,
+    surfaceContainerLowest = DayCard, surfaceContainerLow = DayCard,
+    surfaceContainer = DayCard, surfaceContainerHigh = DayFillColor,
+    surfaceContainerHighest = DayFillColor
 )
 
 internal val NightColors = darkColorScheme(
-    primary = Color(0xFFE07A64), onPrimary = Color(0xFF2A120C),
-    primaryContainer = Color(0xFF3A3128), onPrimaryContainer = Color(0xFFF6F0E6),
-    secondary = Color(0xFFC4B6A4), onSecondary = Color(0xFF221C16),
-    secondaryContainer = Color(0xFF3A3128), onSecondaryContainer = Color(0xFFF6F0E6),
-    tertiary = Color(0xFFC4B6A4), onTertiary = Color(0xFF221C16),
-    tertiaryContainer = Color(0xFF2C261F), onTertiaryContainer = Color(0xFFF6F0E6),
-    background = Color(0xFF221C16), onBackground = Color(0xFFF6F0E6),
-    surface = Color(0xFF221C16), onSurface = Color(0xFFF6F0E6),
-    surfaceVariant = Color(0xFF2C261F), onSurfaceVariant = Color(0xFFC4B6A4),
-    surfaceTint = Color(0xFF221C16), inverseSurface = Color(0xFFF6F0E6), inverseOnSurface = Color(0xFF221C16),
-    outline = Color(0xFF8A7B68), outlineVariant = Color(0xFF3A3128),
-    surfaceBright = Color(0xFF221C16), surfaceDim = Color(0xFF221C16),
-    surfaceContainerLowest = Color(0xFF221C16), surfaceContainerLow = Color(0xFF221C16),
-    surfaceContainer = Color(0xFF221C16), surfaceContainerHigh = Color(0xFF2C261F),
-    surfaceContainerHighest = Color(0xFF2C261F)
+    primary = Color(0xFF3FB97D), onPrimary = Color(0xFF0A2417),
+    primaryContainer = Color(0xFF193226), onPrimaryContainer = Color(0xFF9EEAC2),
+    secondary = Color(0xFFA3AAB7), onSecondary = Color(0xFF121316),
+    secondaryContainer = Color(0xFF24272E), onSecondaryContainer = Color(0xFFF1F3F5),
+    tertiary = Color(0xFF6EA8FE), onTertiary = Color(0xFF0E1B33),
+    tertiaryContainer = Color(0xFF24272E), onTertiaryContainer = Color(0xFFF1F3F5),
+    background = Color(0xFF121316), onBackground = Color(0xFFF1F3F5),
+    surface = Color(0xFF1B1D21), onSurface = Color(0xFFF1F3F5),
+    surfaceVariant = Color(0xFF24272E), onSurfaceVariant = Color(0xFFA3AAB7),
+    surfaceTint = Color(0xFF1B1D21), inverseSurface = Color(0xFFF1F3F5), inverseOnSurface = Color(0xFF121316),
+    outline = Color(0xFF3E4452), outlineVariant = Color(0xFF272B34),
+    surfaceBright = Color(0xFF1B1D21), surfaceDim = Color(0xFF121316),
+    surfaceContainerLowest = Color(0xFF121316), surfaceContainerLow = Color(0xFF1B1D21),
+    surfaceContainer = Color(0xFF1B1D21), surfaceContainerHigh = Color(0xFF24272E),
+    surfaceContainerHighest = Color(0xFF24272E)
 )
 
-internal val DayFill = Color(0xFFF2F2F7)
-internal val NightFill = Color(0xFF2C241C)
+internal val DayFill = Color(0xFFF2F4F7)
+internal val NightFill = Color(0xFF24272E)
+
+/** 方案 A 居中阅读与卡片流最大列宽：手机自然铺满，大屏/横屏保持整齐定宽。 */
+internal val FeedMaxWidth = 600.dp
 
 /** 全仓唯一的明暗主题判定与浏览器顶栏底色推导。 */
 internal fun resolveDarkTheme(theme: String, systemDark: Boolean): Boolean = when (theme) {
