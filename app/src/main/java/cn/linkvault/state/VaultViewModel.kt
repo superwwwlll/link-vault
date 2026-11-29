@@ -120,6 +120,9 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
     var clipboardText by mutableStateOf<String?>(null); private set
     private var lastDismissedClipboard: String? = null
     private var lastDismissedText: String? = null
+    var fullTextMatches by mutableStateOf<Set<Long>>(emptySet()); private set
+    private var fullTextJob: Job? = null
+    var quickCaptureOpen by mutableStateOf(false); private set
 
     internal var deletionUndo by mutableStateOf<DeletionUndo?>(null); private set
     private var undoInFlightToken: String? = null
@@ -275,6 +278,84 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
     fun search(value: String) {
         search = value.take(VaultLimits.MAX_SEARCH_CHARS)
         savedState.search = search
+        refreshFullTextSearch(search)
+    }
+
+    fun refreshFullTextSearch(query: String = search) {
+        fullTextJob?.cancel()
+        if (query.isBlank()) {
+            fullTextMatches = emptySet()
+            return
+        }
+        val ids = items.map { it.id }
+        fullTextJob = viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { FullTextIndex.search(app, ids, query) }
+            if (search == query) fullTextMatches = found
+        }
+    }
+
+    fun openQuickCapture() { quickCaptureOpen = true }
+    fun closeQuickCapture() { quickCaptureOpen = false }
+
+    /** flomo 式单框极速录入：有链接直接存收藏，纯文字存笔记，支持行内 `#标签`。 */
+    fun submitQuickCapture(rawText: String, extraTags: List<String> = emptyList()) {
+        val parsed = QuickCaptureParser.parse(rawText, extraTags)
+        if (parsed == null) {
+            fail("请先粘贴链接或输入内容")
+            return
+        }
+        when (parsed) {
+            is QuickCaptureResult.PlainNote -> {
+                quickCaptureOpen = false
+                notes.capture(parsed.text)
+            }
+            is QuickCaptureResult.Link -> {
+                val key = runCatching { Links.canonical(parsed.url) }.getOrNull()
+                if (key == null) {
+                    fail("链接格式不正确")
+                    return
+                }
+                runner.launch(errorPrefix = "收录失败") {
+                    if (dao.byKey(key) != null) {
+                        quickCaptureOpen = false
+                        toast("此链接已存在于收藏中")
+                        return@launch
+                    }
+                    val now = System.currentTimeMillis()
+                    val tagsCsv = TagRules.formatCsv(parsed.tags)
+                    val item = Bookmark(
+                        url = parsed.url,
+                        canonical = key,
+                        title = Links.fallbackTitle(parsed.url),
+                        notes = parsed.note,
+                        tags = tagsCsv,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    val id = dao.insert(item)
+                    quickCaptureOpen = false
+                    tab(0)
+                    toast("已收录")
+                    autoComplete(item.copy(id = id))
+                }
+            }
+        }
+    }
+
+    /** 从底部极速录入框一键展开到完整编辑页，保留已输入的网址、备注与 `#标签`。 */
+    fun expandQuickCaptureToEditor(rawText: String) {
+        quickCaptureOpen = false
+        when (val parsed = QuickCaptureParser.parse(rawText)) {
+            is QuickCaptureResult.Link -> edit(
+                Draft(
+                    url = parsed.url,
+                    notes = parsed.note,
+                    tags = TagRules.formatCsv(parsed.tags)
+                )
+            )
+            is QuickCaptureResult.PlainNote -> edit(Draft(notes = parsed.text))
+            null -> edit(Draft())
+        }
     }
 
     fun filter(value: String) {
@@ -560,14 +641,19 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
     }
 
     fun visible(): List<Bookmark> {
+        val searching = search.isNotBlank()
         val filtered = items.filter { item ->
             when (scope) {
                 1 -> !item.archived && !item.read
                 2 -> !item.archived && item.read
                 3 -> item.archived
-                else -> !item.archived
+                // 默认「全部收藏」在主动输入搜索词时联合检索已归档，避免归档后搜不到旧文章。
+                else -> searching || !item.archived
             }
-        }.filter { matches(it, search, filter) }
+        }.filter { item ->
+            matches(item, search, filter) ||
+                (searching && TagRules.matchesFields(item.tags, "", filter) && item.id in fullTextMatches)
+        }
 
         return when (sortOrder) {
             1 -> filtered.sortedWith(compareBy<Bookmark> { !it.pinned }.thenBy { it.createdAt }.thenBy { it.id })
@@ -744,6 +830,18 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
     }
 
     fun receiveIntent(intent: android.content.Intent?) {
+        val editId = intent?.getLongExtra(QuickShareHandler.EXTRA_EDIT_BOOKMARK_ID, 0L) ?: 0L
+        if (editId > 0L) {
+            intent?.removeExtra(QuickShareHandler.EXTRA_EDIT_BOOKMARK_ID)
+            viewModelScope.launch {
+                val target = withContext(Dispatchers.IO) { dao.byId(editId) }
+                if (target != null && target.deletedAt == 0L) {
+                    tab(0)
+                    open(target)
+                }
+            }
+            return
+        }
         val shared = Capture.fromShare(intent) ?: return
         if (shared.text.isBlank() && shared.html.isBlank()) fail("分享中没有可识别的链接文字")
         else receive(shared)
@@ -951,6 +1049,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
     fun exportHtml(uri: Uri) = backups.exportHtml(uri)
     fun exportMarkdown(uri: Uri) = backups.exportMarkdown(uri)
     fun exportPortalHtml(uri: Uri) = backups.exportPortalHtml(uri)
+    fun exportFullArchive(uri: Uri) = backups.exportFullArchive(uri)
 
     // ------------------------------------------------------------ 应用内更新（委托 UpdateController）
 

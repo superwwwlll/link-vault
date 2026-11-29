@@ -36,10 +36,12 @@ object Snapshots {
     fun save(context: Context, id: Long, text: String) {
         val f = file(context, id)
         f.writeText(text, Charsets.UTF_8)
+        FullTextIndex.invalidate(id)
     }
 
     fun saveTranslation(context: Context, id: Long, text: String) {
         translationFile(context, id).writeText(text, Charsets.UTF_8)
+        FullTextIndex.invalidate(id)
     }
 
     /** 删正文快照时译文一起删：译文离开原文就没有意义，留着只会慢慢堆积。 */
@@ -47,6 +49,7 @@ object Snapshots {
         val f = file(context, id)
         val gone = if (f.exists()) f.delete() else false
         translationFile(context, id).let { if (it.exists()) it.delete() }
+        FullTextIndex.invalidate(id)
         return gone
     }
 

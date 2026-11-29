@@ -254,11 +254,15 @@ internal object AnalysisStore {
         try {
             stream.write(encode(record).toByteArray(Charsets.UTF_8))
             file.finishWrite(stream)
+            if (key.startsWith("b-")) key.substringAfter('-').toLongOrNull()?.let(FullTextIndex::invalidate)
         } catch (e: Exception) {
             file.failWrite(stream)
             throw e
         }
     }
 
-    @Synchronized fun delete(context: Context, key: String) { file(context, key).delete() }
+    @Synchronized fun delete(context: Context, key: String) {
+        file(context, key).delete()
+        if (key.startsWith("b-")) key.substringAfter('-').toLongOrNull()?.let(FullTextIndex::invalidate)
+    }
 }

@@ -37,6 +37,7 @@ internal class BackupCoordinator(
     var lastBackupAt by mutableLongStateOf(prefs.lastBackupAt); private set
     var backupFolder by mutableStateOf(prefs.backupFolder); private set
     var preview by mutableStateOf<ImportPreview?>(null); private set
+    private var pendingArchive: FullArchive? = null
 
     private val previewFile: File get() = File(app.cacheDir, "pending-import.json")
     private val securePreviewFile: File get() = File(app.cacheDir, "pending-import.lvault")
@@ -135,6 +136,18 @@ internal class BackupCoordinator(
         Backup.encodePortalHtml(rows) to "已导出独立导航网页（${rows.size} 条），内置即时检索与标签，可直接在浏览器中打开。"
     }
 
+    fun exportFullArchive(uri: Uri) = exportToUri(
+        uri = uri,
+        errorPrefix = "完整归档导出失败",
+        errorSuffix = "。目标文件可能不完整，请重新导出。"
+    ) { rows ->
+        val plainNotes = db.notes().all().filter { !it.secret }
+        val snapCount = rows.count { Snapshots.has(app, it.id) }
+        val aiCount = rows.count { runCatching { AnalysisStore.read(app, "b-${it.id}") }.getOrNull() != null }
+        val bytes = ArchiveBackup.encode(app, rows, plainNotes)
+        bytes to "已导出完整归档（${rows.size} 条收藏、${plainNotes.size} 条普通笔记、$snapCount 篇离线正文、$aiCount 份 AI 记录）。"
+    }
+
     fun exportEncrypted(uri: Uri, password: CharArray) {
         val launched = runner.launch(
             errorPrefix = "加密导出失败",
@@ -204,13 +217,22 @@ internal class BackupCoordinator(
         runner.launch(errorPrefix = "") {
             try {
                 preview = withContext(Dispatchers.IO) {
-                    val contents = previewFile.inputStream().use { Backup.decodeContents(Backup.read(it)) }
-                    buildPreview(contents)
+                    val raw = previewFile.inputStream().use(ArchiveBackup::read)
+                    if (ArchiveBackup.isZipArchive(raw)) {
+                        val archive = ArchiveBackup.decode(raw)
+                        pendingArchive = archive
+                        buildPreview(archive.contents, archive.snapshots.size, archive.bookmarkAnalyses.size)
+                    } else {
+                        pendingArchive = null
+                        val contents = Backup.decodeContents(raw)
+                        buildPreview(contents)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 savedState.importPreviewActive = false
+                pendingArchive = null
                 withContext(Dispatchers.IO) {
                     previewFile.delete()
                     securePreviewFile.delete()
@@ -224,12 +246,22 @@ internal class BackupCoordinator(
         runner.launch(errorPrefix = "备份读取失败，没有导入任何数据") {
             val result = withContext(Dispatchers.IO) {
                 requireContentScheme(uri)
-                val bytes = app.contentResolver.openInputStream(uri)?.use(Backup::read)
+                val bytes = app.contentResolver.openInputStream(uri)?.use(ArchiveBackup::read)
                     ?: error("无法读取文件")
-                val contents = Backup.decodeContents(bytes)
-                previewFile.writeBytes(bytes)
-                securePreviewFile.delete()
-                buildPreview(contents)
+                if (ArchiveBackup.isZipArchive(bytes)) {
+                    val archive = ArchiveBackup.decode(bytes)
+                    pendingArchive = archive
+                    previewFile.writeBytes(bytes)
+                    securePreviewFile.delete()
+                    buildPreview(archive.contents, archive.snapshots.size, archive.bookmarkAnalyses.size)
+                } else {
+                    require(bytes.size <= Backup.MAX_BYTES) { "备份超过 10 MB 上限" }
+                    val contents = Backup.decodeContents(bytes)
+                    pendingArchive = null
+                    previewFile.writeBytes(bytes)
+                    securePreviewFile.delete()
+                    buildPreview(contents)
+                }
             }
             savedState.importPreviewActive = true
             preview = result
@@ -247,6 +279,7 @@ internal class BackupCoordinator(
                 val bytes = app.contentResolver.openInputStream(uri)?.use(SecureBackup::read)
                     ?: error("无法读取文件")
                 val contents = SecureBackup.decrypt(bytes, password)
+                pendingArchive = null
                 securePreviewFile.writeBytes(bytes)
                 buildPreview(contents)
             }
@@ -262,16 +295,22 @@ internal class BackupCoordinator(
     fun cancelImport() {
         if (runner.busy) return
         preview = null
+        pendingArchive = null
         savedState.importPreviewActive = false
         clearPreviewFilesAsync()
     }
 
     fun confirmImport() {
         val data = preview ?: return
+        val archive = pendingArchive
         runner.launch(errorPrefix = "导入失败，事务已回滚，没有部分写入") {
             val result = Backup.mergeAll(db, data.items, data.notes, data.master)
+            val extras = if (archive != null) {
+                withContext(Dispatchers.IO) { ArchiveBackup.restoreExtras(app, db, archive) }
+            } else null
             onAfterImport()
             preview = null
+            pendingArchive = null
             savedState.importPreviewActive = false
             withContext(Dispatchers.IO) {
                 previewFile.delete()
@@ -281,17 +320,22 @@ internal class BackupCoordinator(
                 buildString {
                     append("导入完成：新增 ${result.bookmarks.added} 条收藏，跳过 ${result.bookmarks.skipped} 条重复。原有数据未被覆盖。")
                     if (data.notes.isNotEmpty()) append(" 笔记新增 ${result.notes.added} 条，跳过 ${result.notes.skipped} 条已有内容。")
+                    if (extras != null && (extras.snapshotsRestored > 0 || extras.analysesRestored > 0)) {
+                        append(" 恢复 ${extras.snapshotsRestored} 篇离线正文、${extras.analysesRestored} 份 AI 记录。")
+                    }
                     if (result.notes.masterAdopted) append(" 已启用这份备份里的主密码。")
                 }
             )
         }
     }
 
-    private suspend fun buildPreview(contents: Contents): ImportPreview =
+    private suspend fun buildPreview(contents: Contents, snapshotCount: Int = 0, analysisCount: Int = 0): ImportPreview =
         ImportPreview(
             items = contents.bookmarks,
             added = Backup.countNew(contents.bookmarks, dao.allIncludingDeleted()),
             notes = contents.notes,
-            master = contents.master
+            master = contents.master,
+            snapshotCount = snapshotCount,
+            analysisCount = analysisCount
         )
 }

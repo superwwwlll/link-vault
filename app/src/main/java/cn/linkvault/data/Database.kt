@@ -39,7 +39,10 @@ fun Links.tagTotals(items: List<Bookmark>): List<Pair<String, Int>> =
     TagRules.totals(items.map { it.tags })
 
 fun matches(item: Bookmark, search: String, tag: String): Boolean =
-    TagRules.matchesFields(item.tags, search, tag, item.title, item.url, item.notes, item.summary, item.siteName)
+    TagRules.matchesFields(
+        item.tags, search, tag,
+        item.title, item.url, item.notes, item.summary, item.siteName, Links.listSource(item.url, item.title)
+    )
 
 @Dao
 interface BookmarkDao {

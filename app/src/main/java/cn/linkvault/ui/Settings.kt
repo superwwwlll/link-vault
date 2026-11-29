@@ -45,6 +45,7 @@ internal fun SettingsPage(
     onPickFolder: () -> Unit,
     onSecureExport: (String) -> Unit = {},
     onSecureImport: (String) -> Unit = {},
+    onExportFullArchive: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null
 ) {
     var secureAction by rememberSaveable { mutableStateOf<String?>(null) }
@@ -258,9 +259,11 @@ internal fun SettingsPage(
                                 SettingsDivider()
                                 SettingRow(Glyph.Shield, "导入加密备份", "恢复 .lvault 加密文件", !vm.busy) { secureAction = "import" }
                                 SettingsDivider()
+                                SettingRow(Glyph.Archive, "导出完整归档（含正文与 AI）", "ZIP 归档，换机可无损恢复离线正文与 AI 记录", !vm.busy && !vm.readFailed && !vm.loading, onExportFullArchive)
+                                SettingsDivider()
                                 SettingRow(Glyph.Export, "导出收藏", "${vm.items.size} 条（明文 JSON）", !vm.busy && !vm.readFailed && !vm.loading, onExport)
                                 SettingsDivider()
-                                SettingRow(Glyph.Import, "导入备份", "支持 JSON 与浏览器 HTML 书签", !vm.busy, onImport)
+                                SettingRow(Glyph.Import, "导入备份", "支持 JSON、HTML 书签与完整 ZIP 归档", !vm.busy, onImport)
                                 SettingsDivider()
                                 SettingRow(Glyph.LinkChain, "导出 HTML 书签", "", !vm.busy && !vm.readFailed && !vm.loading, onExportHtml)
                                 SettingsDivider()

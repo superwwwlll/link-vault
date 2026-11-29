@@ -10,7 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -24,6 +26,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -82,6 +87,7 @@ fun VaultScreen(vm: VaultViewModel) {
     val exportHtml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri -> uri?.let(vm::exportHtml) }
     val exportPortalHtml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri -> uri?.let(vm::exportPortalHtml) }
     val exportMarkdown = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri -> uri?.let(vm::exportMarkdown) }
+    val exportFullArchive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let(vm::exportFullArchive) }
     val secureExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val pwd = consumeBackupPassword()
         if (uri != null && pwd != null) vm.exportEncrypted(uri, pwd) else pwd?.fill('\u0000')
@@ -108,7 +114,8 @@ fun VaultScreen(vm: VaultViewModel) {
     fun launchExportHtml() = guarded { exportHtml.launch("链藏书签-${Stamp.fileNameStamp()}.html") }
     fun launchExportPortalHtml() = guarded { exportPortalHtml.launch("链藏导航页-${Stamp.fileNameStamp()}.html") }
     fun launchExportMarkdown() = guarded { exportMarkdown.launch("链藏知识库-${Stamp.fileNameStamp()}.md") }
-    fun launchImport() = guarded { import.launch(arrayOf("application/json", "text/html", "text/plain", "application/octet-stream")) }
+    fun launchExportFullArchive() = guarded { exportFullArchive.launch("链藏完整归档-${Stamp.fileNameStamp()}.zip") }
+    fun launchImport() = guarded { import.launch(arrayOf("application/json", "text/html", "text/plain", "application/zip", "application/octet-stream")) }
     fun launchSecureExport(password: String) {
         pendingBackupPassword?.fill('\u0000')
         pendingBackupPassword = password.toCharArray()
@@ -170,8 +177,9 @@ fun VaultScreen(vm: VaultViewModel) {
     fun openDrawer() { drawerScope.launch { drawerState.open() } }
     fun closeDrawer() { drawerScope.launch { drawerState.close() } }
 
-    BackHandler(enabled = drawerState.isOpen || conversationKey != null || editing || vm.detailId != null || vm.trashOpen || vm.tab != 0) {
-        if (drawerState.isOpen) closeDrawer()
+    BackHandler(enabled = vm.quickCaptureOpen || drawerState.isOpen || conversationKey != null || editing || vm.detailId != null || vm.trashOpen || vm.tab != 0) {
+        if (vm.quickCaptureOpen) vm.closeQuickCapture()
+        else if (drawerState.isOpen) closeDrawer()
         else if (conversationKey != null) vm.closeAnalysisConversation()
         else if (!vm.busy) {
             if (nd != null) noteCancelConfirm = true
@@ -258,7 +266,7 @@ fun VaultScreen(vm: VaultViewModel) {
                         vm.trashOpen -> TrashPage(vm, onBack = vm::closeTrash)
                         vm.tab == 1 -> NotesPage(vm, listState = notesListState, onOpenDrawer = ::openDrawer)
                         vm.tab == 2 -> TagsPage(vm, onOpenDrawer = ::openDrawer)
-                        vm.tab == 3 -> SettingsPage(vm, ::launchExport, ::launchExportHtml, ::launchExportPortalHtml, ::launchExportMarkdown, ::launchImport, ::launchFolder, ::launchSecureExport, ::launchSecureImport, onOpenDrawer = ::openDrawer)
+                        vm.tab == 3 -> SettingsPage(vm, ::launchExport, ::launchExportHtml, ::launchExportPortalHtml, ::launchExportMarkdown, ::launchImport, ::launchFolder, ::launchSecureExport, ::launchSecureImport, ::launchExportFullArchive, onOpenDrawer = ::openDrawer)
                         else -> CollectionPage(
                             vm = vm,
                             onShare = ::share,
@@ -273,8 +281,8 @@ fun VaultScreen(vm: VaultViewModel) {
                     }
                 }
 
-                // 方案 A 底部悬浮录入胶囊（零底栏，单手拇指直达）
-                if (drawerAllowed) {
+                // 方案 A 底部悬浮录入胶囊（点击弹起 flomo 式单框极速录入，零底栏、单手拇指直达）
+                if (drawerAllowed && !vm.quickCaptureOpen) {
                     when {
                         vm.tab == 0 && fabShown && !collectionSelection -> {
                             FlomoCaptureDock(
@@ -282,7 +290,7 @@ fun VaultScreen(vm: VaultViewModel) {
                                 contentDescription = "收藏链接",
                                 onPrimaryClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    vm.edit(Draft())
+                                    vm.openQuickCapture()
                                 },
                                 trailingIcon = Glyph.Note,
                                 trailingDescription = "新建笔记",
@@ -312,6 +320,14 @@ fun VaultScreen(vm: VaultViewModel) {
                         }
                     }
                 }
+
+                if (vm.quickCaptureOpen && drawerAllowed) {
+                    QuickCaptureOverlay(
+                        vm = vm,
+                        onDismiss = vm::closeQuickCapture,
+                        onPasteText = { clipboard.getText()?.text.orEmpty() }
+                    )
+                }
             }
         }
     }
@@ -329,9 +345,135 @@ fun VaultScreen(vm: VaultViewModel) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("共 ${preview.items.size} 条收藏")
                 Text("预计新增 ${preview.added} 条 · 跳过 ${preview.skipped} 条重复", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                if (preview.snapshotCount > 0 || preview.analysisCount > 0) {
+                    Text("另含 ${preview.snapshotCount} 篇离线正文、${preview.analysisCount} 份 AI 记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 preview.items.take(3).forEach { Text("• ${Links.displayTitle(it.url, it.title)}", maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         }, confirmButton = { Button(onClick = vm::confirmImport, enabled = !vm.busy) { Text(if (vm.busy) "导入中…" else "确认合并") } }, dismissButton = { TextButton(onClick = vm::cancelImport, enabled = !vm.busy) { Text("取消") } }) }
+}
+
+/**
+ * flomo 式底部单框极速录入面板：
+ * - 粘贴含链接内容自动识别为收藏，纯文字自动识别为随手笔记，支持行内 `#标签`；
+ * - 留驻主窗口内随键盘抬升，不触发弹窗焦点问题，也支持一键展开到完整编辑页。
+ */
+@Composable
+private fun QuickCaptureOverlay(
+    vm: VaultViewModel,
+    onDismiss: () -> Unit,
+    onPasteText: () -> String
+) {
+    var input by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val topTags = remember(vm.items) { Links.tagTotals(vm.items).take(6).map { it.first } }
+    val hasLink = remember(input) { Links.extract(input.take(VaultLimits.MAX_URL_CHARS)).isNotEmpty() }
+
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.28f))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .widthIn(max = FeedMaxWidth)
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .clickable(enabled = false) {}
+                .testTag("quick-capture-sheet")
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (hasLink) "快速收录链接" else "快速收录或记一笔",
+                        Modifier.weight(1f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    TextButton(
+                        onClick = {
+                            val clip = onPasteText().trim()
+                            if (clip.isNotEmpty()) input = if (input.isBlank()) clip else "$input\n$clip"
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("粘贴", fontSize = 13.5.sp) }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Glyph.Close, "关闭快速录入", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                TextField(
+                    value = input,
+                    onValueChange = { input = it.take(NoteCrypto.MAX_TEXT) },
+                    placeholder = {
+                        Text(
+                            "粘贴链接，或直接输入想法… 支持 #标签",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    minLines = 3,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = quietFillColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .focusRequester(focus)
+                        .testTag("quick-capture-input")
+                )
+
+                if (topTags.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        topTags.forEach { tag ->
+                            TagChip(
+                                text = "#$tag",
+                                onClick = {
+                                    val sep = if (input.isBlank() || input.endsWith(" ") || input.endsWith("\n")) "" else " "
+                                    input = "$input$sep#$tag "
+                                },
+                                contentAlignment = Alignment.CenterStart
+                            )
+                        }
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = { vm.expandQuickCaptureToEditor(input) },
+                        enabled = !vm.busy,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("展开完整编辑", fontSize = 13.5.sp) }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = { vm.submitQuickCapture(input) },
+                        enabled = !vm.busy && input.isNotBlank(),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 96.dp, minHeight = 48.dp)
+                    ) {
+                        Text(if (hasLink) "保存收录" else "存为笔记", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -486,12 +628,18 @@ private fun VaultDrawerSheet(
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val sortLabel = when (vm.sortOrder) {
+                        1 -> "排序：最早收藏"
+                        2 -> "排序：按标题"
+                        3 -> "排序：按站点"
+                        else -> "排序：最新收藏"
+                    }
                     TextButton(
-                        onClick = { vm.setSort(if (vm.sortOrder == 0) 1 else 0) },
+                        onClick = { vm.setSort((vm.sortOrder + 1) % 4) },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Text(if (vm.sortOrder == 0) "排序：最新收藏" else "排序：最近更新", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(sortLabel, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (unarchivedCount > 0) {
                         TextButton(

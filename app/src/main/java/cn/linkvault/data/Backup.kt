@@ -739,7 +739,9 @@ data class ImportPreview(
     val added: Int,
     val notes: List<Note> = emptyList(),
     /** 这份备份自带的主密码记录；本机没有时导入时启用它。 */
-    val master: VaultMaster? = null
+    val master: VaultMaster? = null,
+    val snapshotCount: Int = 0,
+    val analysisCount: Int = 0
 ) {
     val skipped get() = items.size - added
     /** 明文备份里永远不会有私密笔记，所以这个数只在加密导入时大于 0。 */

@@ -60,7 +60,7 @@ internal fun CollectionPage(
     onSelectionChange: (Boolean) -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null
 ) {
-    val visible = remember(vm.items, vm.search, vm.filter, vm.scope, vm.sortOrder) { vm.visible() }
+    val visible = remember(vm.items, vm.search, vm.filter, vm.scope, vm.sortOrder, vm.fullTextMatches) { vm.visible() }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val selectionMode = selectedIds.isNotEmpty()
     var confirmBulkDelete by remember { mutableStateOf(false) }
@@ -552,7 +552,11 @@ private fun BookmarkCard(
     val shortUrl = remember(item.url) {
         item.url.removePrefix("https://").removePrefix("http://").removePrefix("www.")
     }
-    val tags = remember(item.tags) { parseTags(item.tags) }
+    val tags = remember(item.tags, item.archived, vm.search, vm.scope) {
+        val base = parseTags(item.tags)
+        if (vm.search.isNotBlank() && vm.scope == 0 && item.archived) listOf("已归档") + base else base
+    }
+    val hitFullText = vm.search.isNotBlank() && item.id in vm.fullTextMatches && !matches(item, vm.search, "")
     val aiKey = "b-${item.id}"
     LaunchedEffect(aiKey) { vm.analysis.load(aiKey) }
     val record = vm.analysis.records[aiKey]
@@ -682,6 +686,17 @@ private fun BookmarkCard(
                     }
                 }
 
+                if (hitFullText) {
+                    Text(
+                        "命中离线正文或 AI 总结",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
                 if (showAiLine) {
                     Text(
                         aiStatus,
@@ -703,6 +718,9 @@ private fun BookmarkCard(
                 fun dismissThen(action: () -> Unit) { pendingAction = action; menu = false }
                 if (onOpenExternal != null) {
                     CollectionAction("打开原文", Glyph.External) { dismissThen(onOpenExternal) }
+                }
+                if (source.isNotEmpty()) {
+                    CollectionAction("筛选「$source」的收藏", Glyph.Search) { dismissThen { vm.search(source) } }
                 }
                 CollectionAction("分享", Glyph.Share) { dismissThen(onShare) }
                 CollectionAction("复制链接", Glyph.Copy) { dismissThen(onCopy) }
