@@ -11,8 +11,8 @@ android {
         applicationId = "cn.linkvault"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.8.0"
+        versionCode = 32
+        versionName = "1.9.0"
     }
     buildFeatures { compose = true }
     // 迁移测试直接读取已版本化的历史 schema，避免遗漏或维护两份副本。

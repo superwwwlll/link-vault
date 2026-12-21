@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -169,7 +170,10 @@ internal fun SettingsPage(
                         }
                     }
 
-                    // 分组 3：数据安全、回收站与备份（回收站与主密码首屏一秒直达）
+                    // 分组 3：云中转同步（同步至 BeanSentinel，1.8.0 扁平风格）
+                    RelaySyncSettingsSection(vm)
+
+                    // 分组 4：数据安全、回收站与备份（回收站与主密码首屏一秒直达）
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionLabel("安全、回收站与备份")
                         SettingsGroup {
@@ -357,6 +361,113 @@ internal fun settingsTranslationStatus(enabled: Boolean, configured: Boolean): S
     !enabled -> "未开启"
     configured -> "已开启"
     else -> "已开启 · 待配置"
+}
+
+@Composable
+private fun RelaySyncSettingsSection(vm: VaultViewModel) {
+    val relay = vm.relay
+    var showToken by rememberSaveable { mutableStateOf(false) }
+    val busy = relay.syncing || relay.testing
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(
+            "云中转同步（同步至 BeanSentinel）",
+            trailing = if (relay.syncing) "同步中…" else if (relay.pendingCount > 0) "待补发 ${relay.pendingCount}" else ""
+        )
+        SettingsGroup {
+            Column {
+                SwitchRow(
+                    Glyph.Cloud,
+                    "开启云中转同步",
+                    if (relay.enabled) "已开启 · 自动单向推送网页书签" else "未开启 · 仅本机离线保存",
+                    relay.enabled,
+                    !busy
+                ) { relay.updateEnabled(it) }
+                SettingsDivider(startPadding = 0.dp)
+                Column(
+                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextField(
+                        value = relay.baseUrl,
+                        onValueChange = relay::updateBaseUrl,
+                        label = { Text("中转地址（https://）") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = quietFillColors()
+                    )
+                    TextField(
+                        value = relay.token,
+                        onValueChange = relay::updateToken,
+                        label = { Text("同步密钥") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = !busy,
+                        visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = quietFillColors(),
+                        trailingIcon = {
+                            TextButton(
+                                onClick = { showToken = !showToken },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(if (showToken) "隐藏" else "显示")
+                            }
+                        }
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = relay::testConnection,
+                            enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(if (relay.testing) "测试中…" else "测试连接")
+                        }
+                        TextButton(
+                            onClick = relay::syncNow,
+                            enabled = !busy && relay.ready,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(if (relay.syncing) "同步中…" else "立即同步")
+                        }
+                        TextButton(
+                            onClick = relay::syncAllExisting,
+                            enabled = !busy && relay.ready && vm.items.isNotEmpty(),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("同步现有全部书签")
+                        }
+                    }
+                    Text(
+                        "上次同步：${Stamp.syncAgo(relay.lastSyncAt)} · 待补发 ${relay.pendingCount} 条",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (relay.testResult.isNotEmpty()) {
+                        Text(
+                            relay.testResult,
+                            fontSize = 12.sp,
+                            color = if (relay.testResult.startsWith("连接正常")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (relay.lastError.isNotEmpty()) {
+                        Text(
+                            "最近失败：${relay.lastError}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Text(
+                        "仅同步非删除网页书签，私密笔记与随手记绝不上传；密钥不写入备份。",
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

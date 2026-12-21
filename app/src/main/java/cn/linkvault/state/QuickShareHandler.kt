@@ -69,6 +69,11 @@ internal object QuickShareHandler {
             )
             val id = dao.insert(item)
             val prefs = VaultPreferences(app)
+            if (prefs.relayEnabled) {
+                backgroundScope.launch {
+                    RelaySyncController.enqueueAndFlushFromQuickShare(app, db, key)
+                }
+            }
             if (fetchMetadata && prefs.fetchEnabled && url.startsWith("https://", true)) {
                 backgroundScope.launch {
                     runCatching {
@@ -84,6 +89,7 @@ internal object QuickShareHandler {
                                 image = fresh.image.ifBlank { head.image },
                                 fetchedAt = System.currentTimeMillis()
                             ))
+                            RelaySyncController.enqueueAndFlushFromQuickShare(app, db, key)
                         }
                     }
                 }

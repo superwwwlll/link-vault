@@ -24,4 +24,8 @@ internal object VaultLimits {
     const val TRASH_RETENTION_DAYS = 30L
     const val TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * DAY_MS
     const val BACKUP_KEEP_COUNT = 12
+
+    const val MAX_RELAY_SNAPSHOT_BYTES = 512 * 1024
+    const val RELAY_BATCH_SIZE = 50
+    const val DEFAULT_RELAY_BASE_URL = "https://139.196.148.224/link-vault"
 }

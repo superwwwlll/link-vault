@@ -178,6 +178,14 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
         onMessage = { message = it }
     )
 
+    internal val relay = RelaySyncController(
+        app = app,
+        db = db,
+        prefs = prefs,
+        scope = viewModelScope,
+        toast = ::toast
+    )
+
     init {
         reload()
         reloadTrash()
@@ -336,6 +344,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
                     quickCaptureOpen = false
                     tab(0)
                     toast("已收录")
+                    relay.onBookmarkChanged(key)
                     autoComplete(item.copy(id = id))
                 }
             }
@@ -433,6 +442,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
                         val latest = dao.byId(item.id)
                         if (latest == null || latest.deletedAt != 0L || latest.url != item.url) return@withPermit
                         var applied = latest.title
+                        var updatedForRelay = false
                         if (head != null && !head.isEmpty) {
                             applied = Titles.resolve(item.url, latest.title, head.title, head.siteName)
                             dao.applyFetch(
@@ -443,17 +453,20 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
                                 head.image.ifBlank { latest.image },
                                 System.currentTimeMillis()
                             )
+                            updatedForRelay = true
                         }
                         if (fetchEnabled) {
                             val text = try { fetchAndSaveSnapshot(latest) }
                             catch (e: CancellationException) { throw e }
                             catch (_: Exception) { null }
+                            if (text != null) updatedForRelay = true
                             if (text != null && detailId == item.id) currentSnapshot = text
                             if (text != null && Titles.meaningless(item.url, applied)) {
                                 val derived = Titles.fromArticle(text)
                                 if (derived.isNotEmpty()) dao.setTitle(item.id, derived.take(Titles.LIMIT))
                             }
                         }
+                        if (updatedForRelay) relay.onBookmarkChanged(latest.canonical)
                     } finally {
                         if (fetchingId == item.id) fetchingId = null
                     }
@@ -481,6 +494,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
                     System.currentTimeMillis()
                 ) == 1
             ) { "收藏已不存在" }
+            relay.onBookmarkChanged(item.canonical)
             toast(if (head.isEmpty) "页面里没有找到标题或描述" else "已抓取页面标题与描述")
         }
         if (!started) fetchingId = null
@@ -495,6 +509,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
             try {
                 val text = fetchAndSaveSnapshot(item)
                 if (detailId == item.id) currentSnapshot = text
+                relay.onBookmarkChanged(item.canonical)
                 toast("已提取 Markdown 正文快照 (${text.length} 字)")
             } catch (e: CancellationException) {
                 throw e
@@ -523,13 +538,14 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
             val plans = withContext(Dispatchers.IO) {
                 rows.mapNotNull { item ->
                     val next = Titles.resolve(item.url, item.title, "", item.siteName, Snapshots.get(app, item.id))
-                    if (next.isEmpty() || next == item.title) null else item.id to next
+                    if (next.isEmpty() || next == item.title) null else Triple(item.id, next, item.canonical)
                 }
             }
             if (plans.isEmpty()) { toast("没有需要整理的标题"); return@launch }
             db.withTransaction {
-                plans.forEach { (id, title) -> check(dao.setTitle(id, title) == 1) { "收藏已不存在" } }
+                plans.forEach { (id, title, _) -> check(dao.setTitle(id, title) == 1) { "收藏已不存在" } }
             }
+            relay.onBookmarksChanged(plans.map { it.third })
             toast("已按内容整理 ${plans.size} 条标题，原文与笔记未改动")
         }
     }
@@ -717,6 +733,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
 
     fun restoreTrash(item: Bookmark) = act("已恢复收藏") {
         check(dao.restore(item.id) == 1) { "这条收藏已不存在" }
+        relay.onBookmarkChanged(item.canonical)
     }
 
     internal fun dismissDeletionUndo(expected: DeletionUndo) {
@@ -765,16 +782,19 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
         if (!TagRules.isValidSingleTag(target)) { fail("标签名不能包含逗号、分号、制表符或换行"); return }
         if (Links.tagKey(target) == Links.tagKey(from)) { fail("新旧标签名相同"); return }
         runner.launch(errorPrefix = "重命名失败，改动已回滚") {
+            val touched = mutableListOf<String>()
             val merged = db.withTransaction {
                 var moved = 0
                 dao.all().forEach { item ->
                     val updated = TagRules.renameInCsv(item.tags, from, target) ?: return@forEach
                     require(updated.length <= VaultLimits.MAX_TAGS_CHARS) { "「${item.title.ifBlank { item.url }}」的标签会超出长度上限" }
                     dao.setTags(item.id, updated)
+                    touched += item.canonical
                     moved++
                 }
                 moved
             }
+            if (touched.isNotEmpty()) relay.onBookmarksChanged(touched)
             if (filter.isNotEmpty() && Links.tagKey(filter) == Links.tagKey(from)) filter(target)
             toast(if (merged == 0) "没有收藏在用这个标签" else "已把 $merged 条收藏的标签改为「$target」")
         }
@@ -782,15 +802,18 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
 
     fun deleteTag(tag: String) {
         runner.launch(errorPrefix = "删除标签失败，改动已回滚") {
+            val touched = mutableListOf<String>()
             val changed = db.withTransaction {
                 var hit = 0
                 dao.all().forEach { item ->
                     val updated = TagRules.removeFromCsv(item.tags, tag) ?: return@forEach
                     dao.setTags(item.id, updated)
+                    touched += item.canonical
                     hit++
                 }
                 hit
             }
+            if (touched.isNotEmpty()) relay.onBookmarksChanged(touched)
             if (filter.isNotEmpty() && Links.tagKey(filter) == Links.tagKey(tag)) filter("")
             toast(if (changed == 0) "没有收藏在用这个标签" else "已从 $changed 条收藏上移除「$tag」")
         }
@@ -941,6 +964,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
             val item = Bookmark(url = url, canonical = key, title = Links.fallbackTitle(url), createdAt = now, updatedAt = now)
             val id = dao.insert(item)
             toast("已收录剪贴板链接")
+            relay.onBookmarkChanged(key)
             autoComplete(item.copy(id = id))
         }
     }
@@ -989,6 +1013,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
             val written = item.copy(id = id)
             show(written)
             tab(0)
+            relay.onBookmarkChanged(written.canonical)
             if (existing != null && existing.url != written.url) {
                 analysis.clear("b-$id")
                 withContext(Dispatchers.IO) { Snapshots.delete(app, id) }
@@ -1027,6 +1052,7 @@ class VaultViewModel(private val app: Application, saved: SavedStateHandle) : An
             savedState.detected = emptyList()
             tab(0)
             toast("已收藏 $added 条，跳过 $skipped 条重复链接")
+            if (written.isNotEmpty()) relay.onBookmarksChanged(written.map { it.canonical })
             written.forEach(::autoComplete)
         }
     }

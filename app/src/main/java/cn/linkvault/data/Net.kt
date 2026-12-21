@@ -132,6 +132,58 @@ object Net {
     }
 
     /**
+     * 携带 Bearer 密钥的同源 HTTPS GET（用于云中转鉴权探活等受保护接口，拒绝明文 http 与跨域跳转）。
+     */
+    fun getAuthenticated(endpoint: String, bearerToken: String): String {
+        require(endpoint.startsWith("https://", true)) { "中转地址必须走 https" }
+        require(Links.valid(endpoint)) { "中转地址不合法" }
+        require(bearerToken.isNotBlank()) { "还没有填写同步密钥" }
+        return executeHttps(
+            initialUrl = endpoint,
+            method = "GET",
+            readTimeoutMs = TIMEOUT_MS,
+            redirectPolicy = RedirectPolicy.HTTPS_SAME_ORIGIN,
+            headers = mapOf(
+                "Accept" to "application/json",
+                "Authorization" to "Bearer $bearerToken",
+                "User-Agent" to "LinkVault/1.9 (local bookmark manager; relay-sync)"
+            ),
+            maxResponseBytes = MAX_REPLY_BYTES,
+            readErrorBody = true,
+            label = "中转服务"
+        ) { _, _, bytes ->
+            String(bytes, Charsets.UTF_8)
+        }
+    }
+
+    /**
+     * 携带 Bearer 密钥的同源 HTTPS POST（用于云中转书签批量推送，拒绝明文 http 与跨域跳转）。
+     */
+    fun postAuthenticated(endpoint: String, bearerToken: String, body: String): String {
+        require(endpoint.startsWith("https://", true)) { "中转地址必须走 https" }
+        require(Links.valid(endpoint)) { "中转地址不合法" }
+        require(bearerToken.isNotBlank()) { "还没有填写同步密钥" }
+        return executeHttps(
+            initialUrl = endpoint,
+            method = "POST",
+            readTimeoutMs = 20_000,
+            redirectPolicy = RedirectPolicy.HTTPS_SAME_ORIGIN,
+            headers = mapOf(
+                "Content-Type" to "application/json; charset=utf-8",
+                "Accept" to "application/json",
+                "Authorization" to "Bearer $bearerToken",
+                "User-Agent" to "LinkVault/1.9 (local bookmark manager; relay-sync)"
+            ),
+            requestBody = body.toByteArray(Charsets.UTF_8),
+            maxResponseBytes = MAX_REPLY_BYTES,
+            readErrorBody = true,
+            label = "中转服务"
+        ) { _, _, bytes ->
+            String(bytes, Charsets.UTF_8)
+        }
+    }
+
+    /**
      * 携带 Bearer 密钥的同源 HTTPS SSE 流式 POST（严格阻断跨域重定向泄露密钥）。
      * 若上游代理忽略 `stream: true` 返回普通 `application/json`，自动回调为单条完整 JSON 字符串。
      */
@@ -340,8 +392,14 @@ object Net {
                         .use { Streams.readAtMost(it, maxResponseBytes) }
                     require(code in 200..299) {
                         val text = String(bytes, Charsets.UTF_8)
-                        val reason = runCatching { JSONObject(text).optJSONObject("error")?.optString("message")?.trim() }
-                            .getOrNull().orEmpty()
+                        val reason = runCatching {
+                            val obj = JSONObject(text)
+                            when (val err = obj.opt("error")) {
+                                is JSONObject -> err.optString("message").trim()
+                                is String -> err.trim()
+                                else -> ""
+                            }
+                        }.getOrNull().orEmpty()
                         "${label}返回 HTTP $code" + if (reason.isBlank()) "" else "：${reason.take(200)}"
                     }
                     return transform(target, connection.contentType, bytes)

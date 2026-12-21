@@ -13,6 +13,8 @@ import java.util.Locale
 object Stamp {
     private val monthDay: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
     private val withYear: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
+    private val hourMinute: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
+    private val monthDayTime: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.CHINA)
     private val fileStamp: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm", Locale.ROOT)
 
     /** 时间戳超过多少天算「备份过期」。 */
@@ -50,4 +52,19 @@ object Stamp {
     /** 备份文件名用的时间戳。 */
     fun fileNameStamp(time: Long = System.currentTimeMillis()): String =
         Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(fileStamp)
+
+    /** 同步状态栏用的紧凑时间展示。 */
+    fun syncAgo(time: Long, now: Long = System.currentTimeMillis()): String {
+        if (time <= 0L) return "尚未同步"
+        val zone = ZoneId.systemDefault()
+        val zoned = Instant.ofEpochMilli(time).atZone(zone)
+        val target = zoned.toLocalDate()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val yesterday = Instant.ofEpochMilli(now - VaultLimits.DAY_MS).atZone(zone).toLocalDate()
+        return when (target) {
+            today -> "今天 ${zoned.format(hourMinute)}"
+            yesterday -> "昨天 ${zoned.format(hourMinute)}"
+            else -> zoned.format(monthDayTime)
+        }
+    }
 }

@@ -126,6 +126,34 @@ internal class VaultPreferences(context: Context) {
         get() = settings.getLong(KEY_LAST_CHECK, 0L)
         set(value) = settings.edit().putLong(KEY_LAST_CHECK, value).apply()
 
+    // ---------------------------------------------------------------- 云中转同步（LinkVault Relay v1）
+
+    var relayEnabled: Boolean
+        get() = settings.getBoolean(KEY_RELAY_ENABLED, false)
+        set(value) = settings.edit().putBoolean(KEY_RELAY_ENABLED, value).apply()
+
+    var relayBaseUrl: String
+        get() = settings.getString(KEY_RELAY_BASE_URL, VaultLimits.DEFAULT_RELAY_BASE_URL)
+            ?.ifBlank { VaultLimits.DEFAULT_RELAY_BASE_URL }
+            ?: VaultLimits.DEFAULT_RELAY_BASE_URL
+        set(value) = settings.edit().putString(KEY_RELAY_BASE_URL, value).apply()
+
+    var relayToken: String
+        get() = settings.getString(KEY_RELAY_TOKEN, "").orEmpty()
+        set(value) = settings.edit().putString(KEY_RELAY_TOKEN, value).apply()
+
+    fun clearRelayToken() {
+        settings.edit().remove(KEY_RELAY_TOKEN).apply()
+    }
+
+    var relayLastSyncAt: Long
+        get() = settings.getLong(KEY_RELAY_LAST_SYNC, 0L)
+        set(value) = settings.edit().putLong(KEY_RELAY_LAST_SYNC, value).apply()
+
+    var relayLastError: String
+        get() = settings.getString(KEY_RELAY_LAST_ERROR, "").orEmpty()
+        set(value) = settings.edit().putString(KEY_RELAY_LAST_ERROR, value).apply()
+
     // ---------------------------------------------------------------- 跨进程草稿持久化
 
     fun saveProcessDraft(value: Draft?, processToken: String) {
@@ -183,6 +211,12 @@ internal class VaultPreferences(context: Context) {
         private const val KEY_BACKUP_FOLDER = "backupFolder"
         private const val KEY_AUTO_CHECK = "autoCheck"
         private const val KEY_LAST_CHECK = "lastCheck"
+
+        private const val KEY_RELAY_ENABLED = "relayEnabled"
+        private const val KEY_RELAY_BASE_URL = "relayBaseUrl"
+        private const val KEY_RELAY_TOKEN = "relayToken"
+        private const val KEY_RELAY_LAST_SYNC = "relayLastSyncAt"
+        private const val KEY_RELAY_LAST_ERROR = "relayLastError"
 
         private const val KEY_DRAFT_ACTIVE = "active"
         private const val KEY_DRAFT_ID = "id"

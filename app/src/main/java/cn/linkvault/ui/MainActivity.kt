@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.checkClipboard(this)
+        vm.relay.syncOnForeground()
     }
 
     /** 退到后台就锁上：主密码只在这一次前台会话里有效。 */
